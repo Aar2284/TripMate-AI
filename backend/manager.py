@@ -31,6 +31,7 @@ from typing import Any, Callable
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from backend.llm import extract_json, invoke_llm, truncate
+from backend.profile import profile_lines
 from backend.prompts import (
     PLANNER_SYSTEM,
     REPLAN_SYSTEM,
@@ -38,6 +39,7 @@ from backend.prompts import (
 )
 from backend.workers.base import EventEmit, default_emit, log_event
 from backend.workers.budget_worker import gate
+from tools.knowledge_tool import destination_brief
 
 
 # Maximum re-plan attempts before graceful failure
@@ -48,28 +50,12 @@ MAX_REPLAN = 2
 # 1. Parse user request → trip parameters
 # =====================================================================
 
-def parse_request(
-    user_query: str,
-    emit: EventEmit | None = None,
-) -> dict[str, Any]:
-    """Use the LLM to extract structured trip parameters from free text.
-
-    Returns a dict matching ``TripState`` seeding fields:
-    origin, destination, days, budget_total, currency, interests,
-    transport_modes — plus ``rationale`` for observability.
-
-    If the LLM fails or returns garbage the function still returns a
-    best-effort dict with sensible defaults so the flow doesn't crash.
-    """
-    emit = emit or default_emit
-    emit("agent_start", "Planner Manager is understanding your request…")
-
-    safe_query = sanitize(user_query)
+def _llm_parse(user_content: str, emit: EventEmit) -> dict[str, Any]:
+    """One structural parse call. Returns {} on any failure."""
     messages = [
         SystemMessage(content=PLANNER_SYSTEM),
-        HumanMessage(content=safe_query),
+        HumanMessage(content=user_content),
     ]
-
     try:
         response = invoke_llm(messages)
         content = getattr(response, "content", "") or ""
@@ -79,12 +65,15 @@ def parse_request(
                 for part in content
             )
         parsed = extract_json(str(content))
+        return parsed if isinstance(parsed, dict) else {}
     except Exception as exc:
         emit("agent_error", f"Could not parse request: {exc}")
-        parsed = {}
+        return {}
 
-    # Normalise & enforce types with safe defaults
-    plan: dict[str, Any] = {
+
+def _normalize_plan(parsed: dict[str, Any]) -> dict[str, Any]:
+    """Normalise LLM output & enforce types with safe defaults."""
+    return {
         "origin": str(parsed.get("origin") or ""),
         "destination": str(parsed.get("destination") or ""),
         "days": _safe_int(parsed.get("days"), default=3),
@@ -95,7 +84,79 @@ def parse_request(
             parsed.get("transport_modes"), default=["flight"]
         ),
         "rationale": str(parsed.get("rationale") or ""),
+        "llm_calls": 1,
     }
+
+
+def _merge_plan(base: dict[str, Any], overlay: dict[str, Any]) -> dict[str, Any]:
+    """Overlay non-empty phase-2 values onto the phase-1 plan."""
+    for key, value in overlay.items():
+        if key in ("destination_brief", "llm_calls"):
+            continue
+        if isinstance(value, str) and not value:
+            continue
+        if isinstance(value, list) and not value:
+            continue
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and value <= 0:
+            continue
+        base[key] = value
+    return base
+
+
+def parse_request(
+    user_query: str,
+    emit: EventEmit | None = None,
+) -> dict[str, Any]:
+    """Use the LLM to extract structured trip parameters from free text.
+
+    Two-phase (step 1.12): phase 1 parses structure (destination is
+    unknown yet), then the destination brief is fetched (cache-first)
+    and phase 2 re-parses WITH the grounded facts so the planner can
+    refine rationale/interests against real knowledge. Phase 2 failures
+    silently keep the phase-1 plan.
+
+    Returns a dict matching ``TripState`` seeding fields:
+    origin, destination, days, budget_total, currency, interests,
+    transport_modes, destination_brief — plus ``rationale``.
+
+    If the LLM fails or returns garbage the function still returns a
+    best-effort dict with sensible defaults so the flow doesn't crash.
+    """
+    emit = emit or default_emit
+    emit("agent_start", "Planner Manager is understanding your request…")
+
+    safe_query = sanitize(user_query)
+
+    # Trip-history memory (step 1.12) — plain JSON, not RAG
+    history = profile_lines()
+    user_content = f"{safe_query}\n\n{history}" if history else safe_query
+
+    # ---- phase 1: structural parse ----
+    plan = _normalize_plan(_llm_parse(user_content, emit))
+
+    # Grounding facts (step 1.12): cache-first, never raises, may be ""
+    try:
+        plan["destination_brief"] = destination_brief(
+            plan["destination"], plan["interests"], emit=emit
+        )
+    except Exception:
+        plan["destination_brief"] = ""
+
+    # ---- phase 2: grounded re-parse (brief known now) ----
+    brief = plan["destination_brief"]
+    if brief:
+        emit("agent_thought", "Re-parsing the request with grounded destination facts…")
+        grounded_content = (
+            f"{user_content}\n\n"
+            "Grounded destination facts (use these, don't invent; "
+            "you may refine rationale and interests):\n"
+            f"{brief}"
+        )
+        parsed2 = _llm_parse(grounded_content, emit)
+        if parsed2:
+            plan = _merge_plan(plan, _normalize_plan(parsed2))
+            plan["llm_calls"] = 2
+            plan["destination_brief"] = brief  # never clobbered by merge
 
     emit(
         "agent_thought",
@@ -311,6 +372,7 @@ def run_manager(
         "currency": plan["currency"],
         "interests": plan["interests"],
         "transport_modes": plan["transport_modes"],
+        "destination_brief": plan.get("destination_brief") or "",
         "budget_remaining": plan["budget_total"],
         "chosen_items": {"flights": [], "hotels": [], "activities": [], "transport": []},
         "current_agent": "manager",
@@ -319,7 +381,7 @@ def run_manager(
         "replan_count": 0,
         "budget_approved": False,
         "phase": "delegating",
-        "llm_calls": 1,  # parse_request used 1 LLM call
+        "llm_calls": int(plan.get("llm_calls", 1)),  # parse phase(s)
     }
 
     # Worker pipeline in delegation order
