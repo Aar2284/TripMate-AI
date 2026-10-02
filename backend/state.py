@@ -57,5 +57,11 @@ class TripState(TypedDict, total=False):
     budget_reject_reason: str
     phase: str                       # "parsing" | "delegating" | "replanning" | "assembling" | "done"
 
+    # ---- graph routing (step 1.11) ----
+    current_worker: str              # "flight_worker" | "hotel_worker" | "activity_worker"
+    gate_decision: str               # "approved" | "needs_recheck" | "rejected" | "skip"
+    worker_attempts: int             # runs of current_worker (max = MAX_REPLAN + 1)
+    last_gate_result: dict[str, Any] # full gate output, consumed by the replan node
+
     # ---- bookkeeping ----
     llm_calls: int
