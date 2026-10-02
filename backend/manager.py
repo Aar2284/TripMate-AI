@@ -353,9 +353,11 @@ def run_manager(
             for key, value in result["worker_update"].items():
                 if key != "agent_log":  # merge logs separately
                     state[key] = value
-            state["agent_log"] = list(state.get("agent_log") or []) + list(
-                result["worker_update"].get("agent_log") or []
-            )
+            # Workers return the FULL log (history + new entry) via
+            # log_event — adopt it as-is; appending would duplicate.
+            worker_log = result["worker_update"].get("agent_log")
+            if worker_log is not None:
+                state["agent_log"] = list(worker_log)
 
             if gate_result.get("approved"):
                 # Accept items into chosen_items
