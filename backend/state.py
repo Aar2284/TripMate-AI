@@ -63,5 +63,8 @@ class TripState(TypedDict, total=False):
     worker_attempts: int             # runs of current_worker (max = MAX_REPLAN + 1)
     last_gate_result: dict[str, Any] # full gate output, consumed by the replan node
 
+    # ---- grounding (step 1.12) ----
+    destination_brief: str           # sourced facts from tools/knowledge_tool.py
+
     # ---- bookkeeping ----
     llm_calls: int
