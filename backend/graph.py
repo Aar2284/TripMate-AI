@@ -38,6 +38,7 @@ from backend.manager import (
     delegate_and_gate,
     parse_request,
 )
+from backend.profile import save_trip
 from backend.state import TripState
 from backend.workers.assembler import assemble_itinerary
 from backend.workers.base import (
@@ -89,6 +90,7 @@ def _make_manager_node(emit: EventEmit):
             "currency": plan["currency"],
             "interests": plan["interests"],
             "transport_modes": plan["transport_modes"],
+            "destination_brief": plan.get("destination_brief") or "",
             "budget_remaining": plan["budget_total"],
             "chosen_items": {
                 "flights": [],
@@ -103,7 +105,8 @@ def _make_manager_node(emit: EventEmit):
             "replan_count": 0,
             "budget_approved": False,
             "phase": "delegating",
-            "llm_calls": int(state.get("llm_calls") or 0) + 1,  # parse = 1 call
+            "llm_calls": int(state.get("llm_calls") or 0)
+            + int(plan.get("llm_calls", 1)),
             "agent_log": log_event(state, "manager", "parse_request", "done"),
             "error_log": list(state.get("error_log") or []),
         }
@@ -333,6 +336,9 @@ def _make_assembler_node(emit: EventEmit):
         update = assemble_itinerary(state)
         update["phase"] = "done"
         update["budget_approved"] = True
+
+        # Remember the trip for future personalization (step 1.12)
+        save_trip(state)
         return update
 
     return assembler_node
@@ -519,6 +525,16 @@ def _render_answer(result: dict[str, Any]) -> str:
                 cost_str = f" — {cost} {act.get('currency') or currency}"
             when = act.get("time") or ""
             lines.append(f"- {when} {act.get('activity')}{cost_str}")
+        lines.append("")
+
+    # Grounded destination facts (step 1.12) — visibly in the answer
+    brief = str(result.get("destination_brief") or "").strip()
+    if brief:
+        excerpt = brief[:800]
+        if len(brief) > 800:
+            excerpt = excerpt.rsplit(" ", 1)[0] + "…"
+        lines.append("## Good to know")
+        lines.append(excerpt)
         lines.append("")
 
     totals = itinerary.get("totals", {})
