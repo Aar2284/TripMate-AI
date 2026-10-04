@@ -554,7 +554,8 @@ def _render_answer(result: dict[str, Any]) -> str:
 
 # Default compiled graph (real workers, PG/in-memory checkpointer).
 # Phase 2 builds a fresh one per socket with the WS event bridge.
-travel_graph = build_graph(checkpointer=_default_checkpointer())
+checkpointer = _default_checkpointer()
+travel_graph = build_graph(checkpointer=checkpointer)
 
 
 def run_travel_agent(user_input: str, thread_id: str | None = None) -> dict[str, Any]:
