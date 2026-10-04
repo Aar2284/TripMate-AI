@@ -91,37 +91,53 @@ class TestRunTravelAgent:
 
 
 class TestInvokeLlm:
-    def test_returns_on_success(self, monkeypatch):
+    def test_returns_on_success(self):
+        from backend.llm import set_llm
+
         mock_llm = MagicMock()
         mock_llm.invoke.return_value = AIMessage(content="ok")
-        monkeypatch.setattr(backend, "llm", mock_llm)
-
-        result = backend.invoke_llm(["msg"])
-        assert result.content == "ok"
-        mock_llm.invoke.assert_called_once()
+        set_llm(mock_llm)
+        try:
+            result = backend.invoke_llm(["msg"])
+            assert result.content == "ok"
+            mock_llm.invoke.assert_called_once()
+        finally:
+            set_llm(None)
 
     def test_retries_on_rate_limit(self, monkeypatch):
+        from backend.llm import set_llm
+
         mock_llm = MagicMock()
         mock_llm.invoke.side_effect = [
             Exception("429 rate_limit exceeded"),
             AIMessage(content="recovered"),
         ]
-        monkeypatch.setattr(backend, "llm", mock_llm)
-        monkeypatch.setattr(backend.time, "sleep", lambda s: None)
+        set_llm(mock_llm)
+        import backend.llm as llm_mod
 
-        result = backend.invoke_llm(["msg"])
-        assert result.content == "recovered"
-        assert mock_llm.invoke.call_count == 2
+        monkeypatch.setattr(llm_mod.time, "sleep", lambda s: None)
+        try:
+            result = backend.invoke_llm(["msg"])
+            assert result.content == "recovered"
+            assert mock_llm.invoke.call_count == 2
+        finally:
+            set_llm(None)
 
     def test_raises_after_max_retries(self, monkeypatch):
+        from backend.llm import set_llm
+
         mock_llm = MagicMock()
         mock_llm.invoke.side_effect = Exception("429 rate_limit")
-        monkeypatch.setattr(backend, "llm", mock_llm)
-        monkeypatch.setattr(backend.time, "sleep", lambda s: None)
+        set_llm(mock_llm)
+        import backend.llm as llm_mod
 
+        monkeypatch.setattr(llm_mod.time, "sleep", lambda s: None)
         try:
-            backend.invoke_llm(["msg"], retries=2)
-            raise AssertionError("expected exception")
-        except Exception as e:
-            assert "429" in str(e)
-        assert mock_llm.invoke.call_count == 2
+            try:
+                backend.invoke_llm(["msg"], retries=2)
+                raise AssertionError("expected exception")
+            except Exception as e:
+                assert "429" in str(e)
+            assert mock_llm.invoke.call_count == 2
+        finally:
+            set_llm(None)
