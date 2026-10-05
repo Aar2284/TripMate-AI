@@ -58,6 +58,17 @@ async def home(request: Request):
     )
 
 
+@app.get("/chat", response_class=HTMLResponse)
+async def chat(request: Request, thread_id: str | None = None):
+    """Chat page (step 2.3). Full UI lands in Phase 3.2; ``thread_id`` is
+    accepted here so the landing → ``/chat?thread_id=...`` redirect works."""
+    return templates.TemplateResponse(
+        request=request,
+        name="chat.html",
+        context={"thread_id": thread_id or ""},
+    )
+
+
 @app.post("/api/travel")
 async def travel_planner(request_data: TravelRequest):
     try:
