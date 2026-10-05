@@ -3,11 +3,14 @@
 Pure, deterministic functions (no LLM, no I/O) so the gate is always
 testable and never hallucinates arithmetic.
 
-**No invented numbers.** Every cost must come from a worker's real,
-verified data. When a price is unavailable the gate returns a
-``needs_recheck`` decision instead of approving: the manager then steps
-one agent back, shows the user a plain "recalculating" notice, the
-worker re-fetches real numbers, and only then does the flow continue.
+**No invented numbers.** Only real, verified prices are summed. Items
+whose price could not be confirmed are allowed through but counted in
+``unverified_count`` — the Assembler surfaces them as "price unverified"
+and sets ``budget_check_complete: false``, so unknowns are never silent
+and never get a made-up figure. This matters because some sources
+structurally have no price (AviationStack returns flight status, not
+fares): demanding a verified number for those would loop ``needs_recheck``
+forever instead of producing a trip.
 
 - ``real_cost()``      — extract a verified numeric cost (None if absent)
 - ``missing_costs()``  — which chosen categories still lack real prices
@@ -82,6 +85,7 @@ def _needs_recheck(missing: list[str], category: str) -> dict[str, Any]:
         "suggestion": (
             f"Re-fetch verified prices for: {', '.join(dict.fromkeys(missing + [category]))}."
         ),
+        "unverified_count": 0,
     }
 
 
@@ -98,49 +102,87 @@ def gate(
     Returns the Budget-Worker decision dict:
     - approved=True,  needs_recheck=False — within budget (real numbers)
     - approved=False, needs_recheck=False — over budget, with cheaper suggestion
-    - approved=False, needs_recheck=True  — a price is missing; manager must
-      step back one agent, show the "recalculating" excuse, and re-fetch
-      real numbers before continuing
+    - needs_recheck=True  — genuinely no items to evaluate (empty search);
+      the manager retries the worker, then skips gracefully
+
+    Items with an unconfirmed price do NOT trigger a recheck loop: they
+    are counted in ``unverified_count`` and carried through, because a
+    source like AviationStack will never produce a fare. Budget arithmetic
+    still only sums verified costs (``running_total``), so no number is
+    ever invented — the Assembler flags the unverified count in the UI.
     """
     category = addition.get("category", "activities")
     if category not in CATEGORIES:
         category = "activities"
 
-    # 1) the proposed addition itself must carry a verified cost
     items = addition.get("items") or []
-    addition_unknown = real_cost(addition) is None and all(
-        real_cost(item) is None for item in items
-    )
-    per_item_unknown = any(real_cost(item) is None for item in items)
-    if addition_unknown or per_item_unknown:
+
+    # 1) nothing at all to evaluate → the worker found no results;
+    #    a re-fetch (broader search) may actually help here.
+    addition_cost = real_cost(addition)
+    if not items and addition_cost is None:
         return _needs_recheck([category], category)
 
-    # cost may be given directly on the addition, else sum its items
-    proposed = real_cost(addition)
+    # 2) proposed cost = explicit cost, else sum of the VERIFIED item
+    #    prices only (unverified items contribute nothing, never a guess)
+    proposed = addition_cost
     if proposed is None:
-        proposed = sum(real_cost(item) or 0.0 for item in items)
+        verified_parts = [real_cost(item) for item in items]
+        verified_parts = [p for p in verified_parts if p is not None]
+        proposed = sum(verified_parts) if verified_parts else None
 
-    # 2) already-chosen items must all be verified too
-    missing = missing_costs(chosen_items)
-    if missing:
-        return _needs_recheck(missing, category)
+    unverified = sum(1 for item in items if real_cost(item) is None)
 
-    # 3) pure arithmetic on real numbers
+    # 3) already-chosen items: only their VERIFIED prices count toward
+    #    the running total; unverified ones are tallied for the UI.
     spent = running_total(chosen_items)
-    projected = spent + proposed
-    remaining = float(budget_total) - projected
+    unverified_chosen = sum(
+        1
+        for cat in CATEGORIES
+        for item in (chosen_items or {}).get(cat, [])
+        if real_cost(item) is None
+    )
+    unverified_total = unverified + unverified_chosen
 
-    if projected <= budget_total:
+    if proposed is None:
+        # Addition has items but zero verified prices (e.g. all flights):
+        # accept them as unverified rather than looping. Budget math is
+        # unchanged — these items add 0 to the verified total.
+        projected = spent
+        remaining = float(budget_total) - projected
         return {
             "approved": True,
             "needs_recheck": False,
             "running_total": round(projected, 2),
             "remaining": round(max(remaining, 0.0), 2),
             "reason": (
-                f"Within budget: {projected:,.0f} of {budget_total:,.0f} "
-                f"({max(remaining, 0):,.0f} left)."
+                f"Accepted {len(items)} {category} option(s) with "
+                f"unverified prices; verified total {projected:,.0f} of "
+                f"{budget_total:,.0f}."
             ),
             "suggestion": "",
+            "unverified_count": unverified_total,
+        }
+
+    # 4) pure arithmetic on real numbers
+    projected = spent + proposed
+    remaining = float(budget_total) - projected
+
+    if projected <= budget_total:
+        reason = (
+            f"Within budget: {projected:,.0f} of {budget_total:,.0f} "
+            f"({max(remaining, 0):,.0f} left)."
+        )
+        if unverified_total:
+            reason += f" {unverified_total} item(s) price unverified."
+        return {
+            "approved": True,
+            "needs_recheck": False,
+            "running_total": round(projected, 2),
+            "remaining": round(max(remaining, 0.0), 2),
+            "reason": reason,
+            "suggestion": "",
+            "unverified_count": unverified_total,
         }
 
     over = projected - budget_total
@@ -156,4 +198,5 @@ def gate(
             f"which is {over:,.0f} over the {budget_total:,.0f} budget."
         ),
         "suggestion": f"Ask the worker to {hint}.",
+        "unverified_count": unverified_total,
     }
