@@ -3,19 +3,640 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
     <title>TripMate AI — Chat</title>
+    <meta name="description" content="Plan your trip in a live chat with a team of LangGraph agents.">
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;1,9..144,500&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+
     <link rel="stylesheet" href="/static/style.css">
+
+    <!-- Chat skin (step 3.2). Scoped to this page; consolidated with the
+         shared stylesheet in step 3.3. WS client / typing effect / live
+         agent panel logic arrive in step 3.5 (static/chat.js). -->
+    <style>
+        :root {
+            --ink: #17130F;
+            --ink-soft: #5B544C;
+            --paper: #F6F1E8;
+            --paper-deep: #ECE4D6;
+            --line: #DDD2C0;
+            --terra: #D9542B;
+            --terra-dark: #B8431F;
+            --teal: #0E7C7B;
+            --amber: #E9A13B;
+            --card: #FFFDF9;
+            --serif: "Fraunces", "Iowan Old Style", Georgia, serif;
+            --sans: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+        }
+
+        body.chat-page {
+            font-family: var(--sans);
+            background: var(--paper);
+            color: var(--ink);
+            height: 100dvh;
+            overflow: hidden;
+            display: flex;
+            justify-content: center;
+        }
+        body.chat-page::before { display: none; }
+
+        .chat-shell {
+            width: min(1200px, 100%);
+            height: 100dvh;
+            display: grid;
+            grid-template-rows: auto 1fr auto;
+            background:
+                radial-gradient(circle at 8% -10%, rgba(217, 84, 43, 0.08), transparent 34%),
+                var(--paper);
+        }
+
+        /* ---------- top bar ---------- */
+        .chat-topbar {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            padding: 14px 20px;
+            background: var(--card);
+            border-bottom: 1px solid var(--line);
+        }
+        .back-btn {
+            display: grid;
+            place-items: center;
+            width: 38px;
+            height: 38px;
+            border-radius: 12px;
+            border: 1px solid var(--line);
+            background: var(--paper);
+            color: var(--ink);
+            text-decoration: none;
+            font-size: 1.1rem;
+            transition: 0.18s;
+            flex-shrink: 0;
+        }
+        .back-btn:hover { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+        .chat-avatar {
+            width: 42px;
+            height: 42px;
+            border-radius: 14px;
+            background: var(--ink);
+            color: var(--paper);
+            display: grid;
+            place-items: center;
+            transform: rotate(-6deg);
+            flex-shrink: 0;
+        }
+        .chat-avatar svg { width: 20px; height: 20px; }
+        .chat-title { min-width: 0; flex: 1; }
+        .chat-title h1 {
+            font-family: var(--serif);
+            font-size: 1.15rem;
+            font-weight: 600;
+            letter-spacing: -0.02em;
+            line-height: 1.2;
+        }
+        .chat-title p {
+            font-size: 0.8rem;
+            color: var(--ink-soft);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .chat-title p code {
+            font-family: var(--sans);
+            background: var(--paper-deep);
+            border: 1px solid var(--line);
+            border-radius: 6px;
+            padding: 1px 6px;
+            font-size: 0.74rem;
+        }
+        .status-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            background: rgba(14, 124, 123, 0.10);
+            border: 1px solid rgba(14, 124, 123, 0.30);
+            color: var(--teal);
+            padding: 7px 12px;
+            border-radius: 999px;
+            font-weight: 600;
+            font-size: 0.78rem;
+            white-space: nowrap;
+        }
+        .status-dot {
+            width: 8px; height: 8px; border-radius: 50%;
+            background: var(--teal);
+            animation: pulse 2.4s infinite;
+        }
+        @keyframes pulse {
+            0% { box-shadow: 0 0 0 0 rgba(14, 124, 123, 0.45); }
+            70% { box-shadow: 0 0 0 8px rgba(14, 124, 123, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(14, 124, 123, 0); }
+        }
+
+        /* ---------- body: messages + agent panel ---------- */
+        .chat-body {
+            display: grid;
+            grid-template-columns: 1fr 302px;
+            min-height: 0;
+        }
+
+        .messages {
+            overflow-y: auto;
+            padding: 26px clamp(16px, 4vw, 48px);
+            scroll-behavior: smooth;
+        }
+        .messages-inner { max-width: 780px; margin: 0 auto; }
+
+        .day-divider {
+            text-align: center;
+            margin: 4px 0 22px;
+        }
+        .day-divider span {
+            font-size: 0.72rem;
+            letter-spacing: 0.12em;
+            text-transform: uppercase;
+            color: var(--ink-soft);
+            background: var(--paper-deep);
+            border: 1px solid var(--line);
+            border-radius: 999px;
+            padding: 5px 13px;
+        }
+
+        .row {
+            display: flex;
+            margin-bottom: 12px;
+            animation: rise 0.28s ease both;
+        }
+        @keyframes rise {
+            from { opacity: 0; transform: translateY(8px); }
+            to { opacity: 1; transform: none; }
+        }
+        .row.user { justify-content: flex-end; }
+        .row.ai { justify-content: flex-start; }
+
+        .bubble {
+            max-width: min(82%, 620px);
+            padding: 11px 15px;
+            border-radius: 18px;
+            font-size: 0.96rem;
+            line-height: 1.58;
+            position: relative;
+            word-wrap: break-word;
+        }
+        .row.user .bubble {
+            background: var(--ink);
+            color: var(--paper);
+            border-bottom-right-radius: 5px;
+        }
+        .row.ai .bubble {
+            background: var(--card);
+            border: 1px solid var(--line);
+            border-bottom-left-radius: 5px;
+            box-shadow: 0 10px 26px -20px rgba(23, 19, 15, 0.5);
+        }
+        .bubble .stamp {
+            display: block;
+            margin-top: 6px;
+            font-size: 0.68rem;
+            opacity: 0.62;
+            text-align: right;
+        }
+        .row.ai .bubble .stamp { text-align: left; }
+
+        /* markdown inside AI bubbles */
+        .bubble h1, .bubble h2, .bubble h3 {
+            font-family: var(--serif);
+            font-weight: 600;
+            letter-spacing: -0.01em;
+            margin: 14px 0 8px;
+            line-height: 1.25;
+        }
+        .bubble h1 { font-size: 1.3rem; }
+        .bubble h2 {
+            font-size: 1.14rem;
+            border-left: 3px solid var(--terra);
+            padding-left: 9px;
+        }
+        .bubble h3 { font-size: 1.02rem; color: var(--terra-dark); }
+        .bubble h1:first-child, .bubble h2:first-child, .bubble h3:first-child { margin-top: 0; }
+        .bubble p { margin: 0 0 9px; }
+        .bubble p:last-child { margin-bottom: 0; }
+        .bubble ul, .bubble ol { margin: 6px 0 10px; padding-left: 20px; }
+        .bubble li { margin-bottom: 5px; }
+        .bubble strong { font-weight: 700; }
+        .bubble code {
+            background: var(--paper-deep);
+            border-radius: 5px;
+            padding: 1px 5px;
+            font-size: 0.86em;
+        }
+        .bubble pre {
+            background: var(--ink);
+            color: var(--paper);
+            border-radius: 10px;
+            padding: 12px;
+            overflow-x: auto;
+            margin: 8px 0;
+        }
+        .bubble pre code { background: none; padding: 0; color: inherit; }
+        .bubble table {
+            border-collapse: collapse;
+            margin: 8px 0;
+            width: 100%;
+            font-size: 0.88rem;
+        }
+        .bubble th, .bubble td {
+            border: 1px solid var(--line);
+            padding: 6px 9px;
+            text-align: left;
+        }
+        .bubble th { background: var(--paper-deep); }
+        .bubble hr { border: none; border-top: 1px solid var(--line); margin: 12px 0; }
+        .bubble a { color: var(--terra-dark); }
+
+        /* user message action row (copy etc. can attach here later) */
+        .msg-meta {
+            display: flex;
+            gap: 8px;
+            margin-top: 4px;
+            justify-content: flex-end;
+        }
+
+        /* typing indicator */
+        .typing-row .bubble {
+            display: inline-flex;
+            gap: 5px;
+            align-items: center;
+            padding: 14px 16px;
+        }
+        .typing-row .dot {
+            width: 7px; height: 7px;
+            border-radius: 50%;
+            background: var(--ink-soft);
+            animation: bounce 1.2s infinite ease-in-out;
+        }
+        .typing-row .dot:nth-child(2) { animation-delay: 0.15s; }
+        .typing-row .dot:nth-child(3) { animation-delay: 0.3s; }
+        @keyframes bounce {
+            0%, 60%, 100% { transform: translateY(0); opacity: 0.4; }
+            30% { transform: translateY(-5px); opacity: 1; }
+        }
+
+        /* error / apology banner (agent rechecking) */
+        .error-banner {
+            border-radius: 14px;
+            background: rgba(217, 84, 43, 0.10);
+            border: 1px solid rgba(217, 84, 43, 0.35);
+            color: var(--terra-dark);
+            padding: 12px 16px;
+            margin: 0 0 14px;
+            font-size: 0.92rem;
+            line-height: 1.5;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+        }
+        .error-banner button {
+            border: 1px solid rgba(217, 84, 43, 0.45);
+            background: transparent;
+            color: var(--terra-dark);
+            border-radius: 9px;
+            padding: 6px 12px;
+            font-family: var(--sans);
+            font-size: 0.82rem;
+            font-weight: 600;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+        .error-banner button:hover { background: var(--terra); color: #fff; }
+
+        /* quick chips under welcome */
+        .chat-chips {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin: 2px 0 14px;
+            padding-left: 2px;
+        }
+        .chat-chips button {
+            border: 1px solid var(--line);
+            background: var(--card);
+            color: var(--ink);
+            border-radius: 999px;
+            padding: 8px 14px;
+            font-family: var(--sans);
+            font-size: 0.85rem;
+            font-weight: 500;
+            cursor: pointer;
+            transition: 0.16s;
+        }
+        .chat-chips button:hover {
+            background: var(--ink);
+            color: var(--paper);
+            border-color: var(--ink);
+        }
+
+        /* ---------- agent status panel ---------- */
+        .agent-panel {
+            border-left: 1px solid var(--line);
+            background: var(--card);
+            padding: 22px 20px;
+            overflow-y: auto;
+        }
+        .agent-panel-head {
+            display: flex;
+            align-items: center;
+            gap: 9px;
+            margin-bottom: 16px;
+        }
+        .agent-panel-head .live-dot {
+            width: 9px; height: 9px;
+            border-radius: 50%;
+            background: var(--terra);
+            animation: pulse 1.8s infinite;
+        }
+        .agent-panel-head .label {
+            font-size: 0.72rem;
+            letter-spacing: 0.14em;
+            text-transform: uppercase;
+            color: var(--ink-soft);
+            font-weight: 600;
+        }
+        .agent-active {
+            font-family: var(--serif);
+            font-size: 1.22rem;
+            font-weight: 600;
+            letter-spacing: -0.02em;
+            line-height: 1.25;
+            margin-bottom: 7px;
+        }
+        .agent-detail {
+            font-size: 0.87rem;
+            color: var(--ink-soft);
+            line-height: 1.55;
+            min-height: 2.6em;
+            margin-bottom: 20px;
+        }
+        .agent-track {
+            list-style: none;
+            margin: 0;
+            padding: 0;
+            display: grid;
+            gap: 4px;
+        }
+        .agent-track li {
+            display: flex;
+            align-items: center;
+            gap: 11px;
+            padding: 9px 11px;
+            border-radius: 12px;
+            font-size: 0.88rem;
+            color: var(--ink-soft);
+            border: 1px solid transparent;
+            transition: 0.2s;
+        }
+        .agent-track li .node {
+            width: 11px; height: 11px;
+            border-radius: 50%;
+            border: 2px solid var(--line);
+            background: var(--paper);
+            flex-shrink: 0;
+            transition: 0.2s;
+        }
+        .agent-track li.active {
+            background: rgba(217, 84, 43, 0.08);
+            border-color: rgba(217, 84, 43, 0.30);
+            color: var(--ink);
+            font-weight: 600;
+        }
+        .agent-track li.active .node {
+            border-color: var(--terra);
+            background: var(--terra);
+            box-shadow: 0 0 0 4px rgba(217, 84, 43, 0.18);
+        }
+        .agent-track li.done .node {
+            border-color: var(--teal);
+            background: var(--teal);
+        }
+        .agent-track li.done { color: var(--ink); }
+
+        .agent-panel-note {
+            margin-top: 22px;
+            padding-top: 16px;
+            border-top: 1px dashed var(--line);
+            font-size: 0.78rem;
+            color: var(--ink-soft);
+            line-height: 1.55;
+        }
+
+        /* ---------- composer ---------- */
+        .composer {
+            display: flex;
+            gap: 12px;
+            align-items: flex-end;
+            padding: 14px clamp(16px, 4vw, 48px) 18px;
+            background: var(--card);
+            border-top: 1px solid var(--line);
+        }
+        .composer-inner {
+            flex: 1;
+            display: flex;
+            gap: 12px;
+            align-items: flex-end;
+            max-width: 780px;
+            margin: 0 auto;
+            width: 100%;
+        }
+        #chatInput {
+            flex: 1;
+            font-family: var(--sans);
+            min-height: 52px;
+            max-height: 160px;
+            resize: none;
+            border: 1px solid var(--line);
+            border-radius: 16px;
+            background: var(--paper);
+            color: var(--ink);
+            padding: 15px 17px;
+            font-size: 1rem;
+            line-height: 1.5;
+            outline: none;
+            transition: border-color 0.18s, box-shadow 0.18s;
+        }
+        #chatInput:focus {
+            border-color: var(--terra);
+            box-shadow: 0 0 0 4px rgba(217, 84, 43, 0.13);
+        }
+        #chatInput::placeholder { color: #A79C8C; }
+        #chatSend {
+            width: 52px;
+            height: 52px;
+            border: none;
+            border-radius: 16px;
+            background: var(--ink);
+            color: var(--paper);
+            cursor: pointer;
+            display: grid;
+            place-items: center;
+            transition: 0.18s;
+            flex-shrink: 0;
+        }
+        #chatSend:hover { background: var(--terra); transform: translateY(-2px); }
+        #chatSend:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+        #chatSend svg { width: 20px; height: 20px; }
+
+        .composer-hint {
+            font-size: 0.72rem;
+            color: var(--ink-soft);
+            text-align: center;
+            margin-top: 7px;
+        }
+
+        .hidden { display: none !important; }
+
+        /* ---------- responsive ---------- */
+        @media (max-width: 900px) {
+            .chat-body { grid-template-columns: 1fr; }
+            .agent-panel {
+                border-left: none;
+                border-bottom: 1px solid var(--line);
+                order: -1;
+                padding: 14px 18px;
+                max-height: 168px;
+            }
+            .agent-detail { margin-bottom: 10px; min-height: 0; }
+            .agent-track {
+                grid-auto-flow: column;
+                grid-auto-columns: max-content;
+                overflow-x: auto;
+                gap: 8px;
+                padding-bottom: 4px;
+            }
+            .agent-panel-note { display: none; }
+        }
+        @media (max-width: 620px) {
+            .status-pill { display: none; }
+            .bubble { max-width: 88%; }
+        }
+    </style>
 </head>
-<body>
-    <!-- Placeholder shell (step 2.3). Phase 3.2 builds the WhatsApp/IG-style
-         chat: bubbles, agent-status panel, WS client and typing effect. -->
-    <main class="app-container">
-        <section class="hero-section">
-            <div class="badge">✈️ TripMate AI — Chat</div>
-            <h1>Trip planning chat</h1>
-            <p id="threadInfo">Thread ID: {{ thread_id or "new" }}</p>
-        </section>
-    </main>
-    <script src="/static/script.js"></script>
+
+<body class="chat-page" data-thread-id="{{ thread_id }}">
+    <div class="chat-shell">
+
+        <!-- ===================== top bar ===================== -->
+        <header class="chat-topbar">
+            <a class="back-btn" href="/" aria-label="Back to landing">←</a>
+            <div class="chat-avatar" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M2 12h6l3-8 3 16 3-8h6"/>
+                </svg>
+            </div>
+            <div class="chat-title">
+                <h1>TripMate AI</h1>
+                <p>
+                    Multi-agent trip planner ·
+                    {% if thread_id %}<code id="threadLabel">{{ thread_id }}</code>
+                    {% else %}<code id="threadLabel">new trip</code>{% endif %}
+                </p>
+            </div>
+            <span class="status-pill"><span class="status-dot"></span> agents online</span>
+        </header>
+
+        <!-- ===================== body ===================== -->
+        <div class="chat-body">
+
+            <main class="messages" id="messages" role="log" aria-live="polite" aria-relevant="additions">
+                <div class="messages-inner" id="messagesInner">
+
+                    <div class="day-divider"><span>Today</span></div>
+
+                    <!-- welcome message -->
+                    <div class="row ai">
+                        <div class="bubble">
+                            <strong>Hi — I'm your trip planner.</strong>
+                            Tell me where you want to go, how long, for how many people,
+                            and your budget. My agents will search live flights, stays and
+                            activities, check everything against your budget, and build a
+                            day-by-day itinerary here.
+                            <span class="stamp">just now</span>
+                        </div>
+                    </div>
+
+                    <!-- quick chips -->
+                    <div class="chat-chips">
+                        <button type="button" onclick="quickPrompt('Plan a complete 7 days Japan trip from Bangladesh including flights, hotels and sightseeing under 2 lakhs.')">Japan · 7 days</button>
+                        <button type="button" onclick="quickPrompt('Plan a 5 days Dubai trip from Dhaka with flights, hotels and sightseeing.')">Dubai · 5 days</button>
+                        <button type="button" onclick="quickPrompt('Plan a 2-day trip to Goa, India under 1500 USD for 2 adults.')">Goa · weekend</button>
+                    </div>
+
+                    <!-- error / apology + rechecking banner (hidden until needed) -->
+                    <div class="error-banner hidden" id="chatError" role="alert">
+                        <span id="chatErrorText"></span>
+                        <button type="button" onclick="retryTrip()">Retry</button>
+                    </div>
+
+                    <!-- typing indicator (hidden until agent replies) -->
+                    <div class="row ai typing-row hidden" id="typing" aria-hidden="true">
+                        <div class="bubble">
+                            <span class="dot"></span><span class="dot"></span><span class="dot"></span>
+                        </div>
+                    </div>
+
+                </div>
+            </main>
+
+            <!-- agent status panel -->
+            <aside class="agent-panel" aria-label="Agent status">
+                <div class="agent-panel-head">
+                    <span class="live-dot"></span>
+                    <span class="label">Live agent feed</span>
+                </div>
+                <div class="agent-active" id="agentName">Standing by</div>
+                <div class="agent-detail" id="agentDetail">
+                    Send a trip request to watch each agent work in real time.
+                </div>
+                <ol class="agent-track" id="agentTrack">
+                    <li data-agent="manager"><span class="node"></span> Manager · plan</li>
+                    <li data-agent="budget"><span class="node"></span> Budget · gate</li>
+                    <li data-agent="flight"><span class="node"></span> Flights · live</li>
+                    <li data-agent="hotel"><span class="node"></span> Stays · search</li>
+                    <li data-agent="activity"><span class="node"></span> Activities · days</li>
+                </ol>
+                <p class="agent-panel-note">
+                    Every price shown in your itinerary comes from live data — anything
+                    unverified is flagged, never invented.
+                </p>
+            </aside>
+
+        </div>
+
+        <!-- ===================== composer ===================== -->
+        <footer class="composer">
+            <div class="composer-inner">
+                <textarea
+                    id="chatInput"
+                    rows="1"
+                    placeholder="Describe your trip — destination, days, budget…"
+                ></textarea>
+                <button id="chatSend" type="button" onclick="sendChat()" aria-label="Send">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M5 12h14M13 6l6 6-6 6"/>
+                    </svg>
+                </button>
+            </div>
+        </footer>
+
+    </div>
+
+    <!-- Markdown Renderer -->
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+
+    <!-- Chat logic (WS client, live agent panel, typing effect) — step 3.5 -->
+    <script src="/static/chat.js"></script>
 </body>
 </html>
