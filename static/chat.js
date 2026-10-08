@@ -25,6 +25,25 @@ function retryTrip() {
 }
 
 document.addEventListener("DOMContentLoaded", function () {
+    const params = new URLSearchParams(window.location.search);
+
+    // landing → chat handoff (step 3.4): keep the thread + prefill the first query
+    const threadId = params.get("thread_id");
+    if (threadId) {
+        try {
+            localStorage.setItem("travel_thread_id", threadId);
+        } catch (e) { /* private mode */ }
+    }
+    const q = params.get("q");
+    if (q) {
+        quickPrompt(q);
+        params.delete("q");
+        const clean = params.toString();
+        window.history.replaceState(
+            null, "", window.location.pathname + (clean ? "?" + clean : "")
+        );
+    }
+
     const input = document.getElementById("chatInput");
     if (!input) return;
     input.addEventListener("input", function () { autoGrow(input); });
