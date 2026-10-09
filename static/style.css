@@ -1255,3 +1255,431 @@ body.chat-page::before { display: none; }
         margin-bottom: 20px;
     }
 }
+
+
+/* ---- typing effect caret (step 3.5) ---- */
+.bubble .caret {
+    display: inline-block;
+    width: 0.55em;
+    height: 1em;
+    background: var(--terra, #D9542B);
+    margin-left: 2px;
+    vertical-align: -0.15em;
+    animation: caret-blink 0.9s steps(1) infinite;
+}
+
+@keyframes caret-blink {
+    50% { opacity: 0; }
+}
+
+
+/* ---- trip summary panel (step 3.6) ---- */
+.trip-summary {
+    border-top: 1px solid var(--line);
+    background: var(--card);
+    padding: 16px clamp(16px, 4vw, 48px) 20px;
+    box-shadow: 0 -18px 40px -34px rgba(23, 19, 15, 0.5);
+}
+
+.ts-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 12px;
+    margin-bottom: 14px;
+}
+
+.ts-eyebrow {
+    display: block;
+    font-family: var(--sans);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--terra);
+    margin-bottom: 4px;
+}
+
+.ts-head h2 {
+    font-family: var(--serif);
+    font-size: clamp(18px, 2.4vw, 24px);
+    font-weight: 600;
+    color: var(--ink);
+    margin: 0;
+    line-height: 1.15;
+}
+
+.ts-chip {
+    flex: none;
+    font-family: var(--sans);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--teal);
+    background: rgba(14, 124, 123, 0.09);
+    border: 1px solid rgba(14, 124, 123, 0.35);
+    border-radius: 999px;
+    padding: 5px 12px;
+    white-space: nowrap;
+}
+
+.ts-grid {
+    display: grid;
+    grid-template-columns: 1.5fr 1fr;
+    gap: clamp(16px, 3vw, 32px);
+    align-items: center;
+}
+
+.ts-budget {
+    min-width: 0;
+}
+
+.ts-budget-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    font-family: var(--sans);
+    font-size: 13px;
+    color: var(--ink-soft);
+    margin-bottom: 8px;
+}
+
+.ts-budget-top strong {
+    font-size: 15px;
+    color: var(--ink);
+}
+
+.ts-bar {
+    height: 12px;
+    border-radius: 999px;
+    background: var(--paper-deep);
+    border: 1px solid var(--line);
+    overflow: hidden;
+}
+
+.ts-bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, var(--teal), #16a3a1);
+    width: 0;
+    transition: width 0.7s ease;
+}
+
+.ts-bar-fill.over {
+    background: linear-gradient(90deg, var(--terra), var(--terra-dark));
+}
+
+.ts-budget-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 18px;
+    margin-top: 9px;
+    font-family: var(--sans);
+    font-size: 12px;
+    color: var(--ink-soft);
+}
+
+.ts-budget-legend b {
+    color: var(--ink);
+    font-weight: 600;
+}
+
+.ts-budget-legend .ts-warn {
+    color: var(--terra-dark);
+    font-weight: 600;
+}
+
+.ts-budget-legend .ts-ok {
+    color: var(--teal);
+    font-weight: 600;
+}
+
+.ts-split {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+}
+
+.ts-donut {
+    flex: none;
+    width: 116px;
+    height: 116px;
+}
+
+.ts-donut svg {
+    width: 100%;
+    height: 100%;
+}
+
+.ts-donut .ts-hole-label {
+    font-family: var(--sans);
+    font-size: 17px;
+    font-weight: 700;
+    fill: var(--ink);
+}
+
+.ts-donut .ts-hole-sub {
+    font-family: var(--sans);
+    font-size: 8.5px;
+    font-weight: 500;
+    fill: var(--ink-soft);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+.ts-legend {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 7px;
+    font-family: var(--sans);
+    font-size: 12.5px;
+    min-width: 0;
+}
+
+.ts-legend li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--ink-soft);
+}
+
+.ts-legend .sw {
+    flex: none;
+    width: 10px;
+    height: 10px;
+    border-radius: 3px;
+}
+
+.ts-legend b {
+    color: var(--ink);
+    font-weight: 600;
+    margin-left: auto;
+    white-space: nowrap;
+}
+
+.ts-empty {
+    font-family: var(--sans);
+    font-size: 13px;
+    color: var(--ink-soft);
+    font-style: italic;
+}
+
+@media (max-width: 760px) {
+    .ts-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .ts-split {
+        justify-content: space-between;
+    }
+}
+
+
+/* ---- full report link inside the summary head (step 3.7) ---- */
+.ts-report {
+    font-family: var(--sans);
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--terra);
+    text-decoration: none;
+    white-space: nowrap;
+    border: 1px solid rgba(217, 84, 43, 0.4);
+    border-radius: 999px;
+    padding: 5px 12px;
+    transition: background 0.15s ease;
+}
+
+.ts-report:hover {
+    background: rgba(217, 84, 43, 0.08);
+}
+
+/* ---- /trip/{id} report page (step 3.7) ---- */
+.trip-page {
+    background:
+        radial-gradient(1200px 500px at 80% -10%, rgba(233, 161, 59, 0.14), transparent 60%),
+        var(--paper);
+    min-height: 100dvh;
+    color: var(--ink);
+    font-family: var(--sans);
+}
+
+.report {
+    width: min(880px, calc(100% - 32px));
+    margin: 28px auto 48px;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 22px;
+    box-shadow: var(--shadow);
+    overflow: hidden;
+}
+
+.report-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 16px clamp(18px, 4vw, 34px);
+    border-bottom: 1px solid var(--line);
+}
+
+.report-top .brand {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    font-family: var(--serif);
+    font-size: 18px;
+    font-weight: 600;
+}
+
+.report-top .brand .mark {
+    display: inline-grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
+    background: var(--ink);
+    color: var(--paper);
+}
+
+.report-top .brand .mark svg {
+    width: 16px;
+    height: 16px;
+}
+
+.report-top .back-btn {
+    font-family: var(--sans);
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ink-soft);
+    text-decoration: none;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 6px 14px;
+    transition: all 0.15s ease;
+}
+
+.report-top .back-btn:hover {
+    color: var(--ink);
+    border-color: var(--ink);
+}
+
+.report-hero {
+    padding: clamp(22px, 4vw, 36px) clamp(18px, 4vw, 34px) 8px;
+}
+
+.report-hero h1 {
+    font-family: var(--serif);
+    font-size: clamp(26px, 4.5vw, 40px);
+    font-weight: 600;
+    line-height: 1.1;
+    margin: 6px 0 10px;
+}
+
+.report-meta {
+    font-family: var(--sans);
+    font-size: 13px;
+    color: var(--ink-soft);
+    margin: 0 0 16px;
+}
+
+.report-meta code {
+    font-family: ui-monospace, Menlo, Consolas, monospace;
+    font-size: 12px;
+    background: var(--paper-deep);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 1px 6px;
+}
+
+.report-meta .dot-sep {
+    margin: 0 7px;
+    opacity: 0.5;
+}
+
+.report-actions {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+}
+
+.report .trip-summary {
+    margin: 14px clamp(18px, 4vw, 34px) 0;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    box-shadow: none;
+    padding: 18px clamp(16px, 3vw, 24px);
+}
+
+.report-answer-wrap {
+    padding: clamp(20px, 3.5vw, 30px) clamp(18px, 4vw, 34px) 8px;
+}
+
+.report-answer-wrap h2 {
+    font-family: var(--serif);
+    font-size: 22px;
+    font-weight: 600;
+    margin: 0 0 12px;
+}
+
+.report-answer {
+    font-size: 15px;
+    line-height: 1.65;
+    color: var(--ink);
+}
+
+.report-foot {
+    margin-top: 18px;
+    padding: 16px clamp(18px, 4vw, 34px) 24px;
+    border-top: 1px solid var(--line);
+    font-family: var(--sans);
+    font-size: 12px;
+    color: var(--ink-soft);
+}
+
+.trip-missing {
+    width: min(560px, calc(100% - 32px));
+    margin: 15vh auto 0;
+    text-align: center;
+    font-family: var(--sans);
+    color: var(--ink);
+}
+
+.trip-missing h1 {
+    font-family: var(--serif);
+    font-size: 34px;
+    font-weight: 600;
+    margin-bottom: 10px;
+}
+
+.trip-missing p {
+    color: var(--ink-soft);
+    line-height: 1.6;
+}
+
+.trip-missing a {
+    color: var(--terra);
+    font-weight: 600;
+    text-decoration: none;
+}
+
+@media print {
+    .report-actions,
+    .report-top .back-btn,
+    .ts-report {
+        display: none;
+    }
+
+    .trip-page {
+        background: #ffffff;
+    }
+
+    .report {
+        width: 100%;
+        margin: 0;
+        border: none;
+        box-shadow: none;
+        border-radius: 0;
+    }
+}
