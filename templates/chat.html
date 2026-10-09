@@ -105,6 +105,10 @@
 
         </div>
 
+        <!-- ===================== trip summary (step 3.6) =====================
+             dedicated full-width surface below the chat: budget bar + cost split -->
+        <section id="tripSummary" class="trip-summary hidden" aria-label="Trip summary"></section>
+
         <!-- ===================== composer ===================== -->
         <footer class="composer">
             <div class="composer-inner">
@@ -125,6 +129,9 @@
 
     <!-- Markdown Renderer -->
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+
+    <!-- Trip summary renderer (shared with /trip report page) -->
+    <script src="/static/summary.js"></script>
 
     <!-- Chat logic (WS client, live agent panel, typing effect) — step 3.5 -->
     <script src="/static/chat.js"></script>
