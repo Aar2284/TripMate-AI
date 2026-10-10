@@ -13,6 +13,7 @@ WS protocol (/ws/trip):
 """
 
 from pathlib import Path
+from datetime import datetime
 import traceback
 import uvicorn
 
@@ -28,6 +29,11 @@ from backend.events import stream_trip
 BASE_DIR = Path(__file__).resolve().parent
 
 MAX_WS_MESSAGE_CHARS = 4000
+
+# Finished trips by thread id — powers the shareable /trip/{thread_id}
+# report page (step 3.7). In-memory: survives restarts only as long as
+# the process does (checkpointer has the full state either way).
+TRIP_STORE: dict[str, dict] = {}
 
 app = FastAPI(
     title="TripMate AI",
@@ -69,6 +75,38 @@ async def chat(request: Request, thread_id: str | None = None):
     )
 
 
+@app.get("/trip/{thread_id}", response_class=HTMLResponse)
+async def trip_report(request: Request, thread_id: str):
+    """Read-only shareable trip report (step 3.7)."""
+    trip = TRIP_STORE.get(thread_id)
+    if not trip or not trip.get("itinerary"):
+        return HTMLResponse(
+            status_code=404,
+            content=(
+                "<!DOCTYPE html><html><head><meta charset='utf-8'>"
+                "<title>Trip not found — TripMate AI</title>"
+                "<link rel='stylesheet' href='/static/style.css'></head>"
+                "<body class='trip-page'><div class='trip-missing'>"
+                "<h1>Trip not found</h1>"
+                "<p>This trip link isn't available — the planning server "
+                "may have restarted, or the link is wrong.</p>"
+                "<p><a href='/'>← Back to TripMate AI</a></p>"
+                "</div></body></html>"
+            ),
+        )
+    return templates.TemplateResponse(
+        request=request,
+        name="trip.html",
+        context={
+            "thread_id": thread_id,
+            "itinerary": trip["itinerary"],
+            "answer": trip.get("answer") or "",
+            "llm_calls": trip.get("llm_calls", 0),
+            "saved_at": trip.get("saved_at") or "",
+        },
+    )
+
+
 @app.post("/api/travel")
 async def travel_planner(request_data: TravelRequest):
     try:
@@ -87,6 +125,14 @@ async def travel_planner(request_data: TravelRequest):
             user_input=user_message,
             thread_id=request_data.thread_id,
         )
+
+        if result.get("itinerary_json"):
+            TRIP_STORE[result["thread_id"]] = {
+                "itinerary": result["itinerary_json"],
+                "answer": result.get("answer") or "",
+                "llm_calls": result.get("llm_calls", 0),
+                "saved_at": datetime.now().isoformat(timespec="seconds"),
+            }
 
         return JSONResponse(
             content={
@@ -164,6 +210,13 @@ async def ws_trip(websocket: WebSocket):
 
         try:
             async for event in stream_trip(message, thread_id=thread_id):
+                if event.get("type") == "done" and event.get("thread_id"):
+                    TRIP_STORE[str(event["thread_id"])] = {
+                        "itinerary": event.get("itinerary_json"),
+                        "answer": event.get("answer") or "",
+                        "llm_calls": event.get("llm_calls", 0),
+                        "saved_at": datetime.now().isoformat(timespec="seconds"),
+                    }
                 await websocket.send_json(event)
         except WebSocketDisconnect:
             raise
