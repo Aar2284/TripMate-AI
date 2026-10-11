@@ -154,7 +154,14 @@ def parse_request(
         )
         parsed2 = _llm_parse(grounded_content, emit)
         if parsed2:
-            plan = _merge_plan(plan, _normalize_plan(parsed2))
+            # Overlay ONLY keys the phase-2 response actually provided —
+            # _normalize_plan fills every key with defaults, and merging
+            # those would clobber phase-1 values (e.g. days 5 → default 3).
+            raw = {k: v for k, v in parsed2.items() if v not in (None, "", [], {})}
+            overlay = {
+                k: v for k, v in _normalize_plan(parsed2).items() if k in raw
+            }
+            plan = _merge_plan(plan, overlay)
             plan["llm_calls"] = 2
             plan["destination_brief"] = brief  # never clobbered by merge
 
@@ -446,8 +453,6 @@ def run_manager(
             else:
                 # Rejected on budget — attempt a replan
                 attempt += 1
-                replan_count += 1
-                state["replan_count"] = replan_count
 
                 if attempt >= max_attempts:
                     # Exhausted replans for this worker
@@ -470,6 +475,10 @@ def run_manager(
                         state, "manager", f"gate_{category}", "skipped"
                     )
                     break
+
+                # A real replan is about to run — count it
+                replan_count += 1
+                state["replan_count"] = replan_count
 
                 # Ask LLM for cheaper instructions and retry
                 replan = build_replan_instructions(state, gate_result, emit=emit)
