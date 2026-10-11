@@ -37,9 +37,28 @@
             <span class="status-pill"><span class="status-dot"></span> agents online</span>
         </header>
 
-        <!-- ===================== body ===================== -->
-        <div class="chat-body">
+        <!-- ===================== split: summary | conversation ===================== -->
+        <div class="chat-split">
 
+            <!-- LEFT: persistent trip summary surface (3B.2) -->
+            <aside class="trip-surface" aria-label="Trip summary">
+                <div class="ts-idle" id="tsIdle">
+                    <span class="ts-idle-mark" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h6l3-8 3 16 3-8h6"/></svg>
+                    </span>
+                    <h3>Your trip, side by side</h3>
+                    <p>Send a request on the right — verified costs, budget and the day-by-day plan appear here while you keep chatting.</p>
+                </div>
+                <section id="tripSummary" class="trip-summary hidden" aria-label="Trip summary"></section>
+                <section class="plan-surface hidden" id="planSurface" aria-label="Itinerary">
+                    <span class="ts-eyebrow">Itinerary</span>
+                    <h3>The plan</h3>
+                    <div class="result-box plan-md" id="planMd"></div>
+                </section>
+            </aside>
+
+            <!-- RIGHT: conversation + composer -->
+            <div class="chat-side">
             <main class="messages" id="messages" role="log" aria-live="polite" aria-relevant="additions">
                 <div class="messages-inner" id="messagesInner">
 
@@ -80,35 +99,6 @@
                 </div>
             </main>
 
-            <!-- agent status panel -->
-            <aside class="agent-panel" aria-label="Agent status">
-                <div class="agent-panel-head">
-                    <span class="live-dot"></span>
-                    <span class="label">Live agent feed</span>
-                </div>
-                <div class="agent-active" id="agentName">Standing by</div>
-                <div class="agent-detail" id="agentDetail">
-                    Send a trip request to watch each agent work in real time.
-                </div>
-                <ol class="agent-track" id="agentTrack">
-                    <li data-agent="manager"><span class="node"></span> Manager · plan</li>
-                    <li data-agent="budget"><span class="node"></span> Budget · gate</li>
-                    <li data-agent="flight"><span class="node"></span> Flights · live</li>
-                    <li data-agent="hotel"><span class="node"></span> Stays · search</li>
-                    <li data-agent="activity"><span class="node"></span> Activities · days</li>
-                </ol>
-                <p class="agent-panel-note">
-                    Every price shown in your itinerary comes from live data — anything
-                    unverified is flagged, never invented.
-                </p>
-            </aside>
-
-        </div>
-
-        <!-- ===================== trip summary (step 3.6) =====================
-             dedicated full-width surface below the chat: budget bar + cost split -->
-        <section id="tripSummary" class="trip-summary hidden" aria-label="Trip summary"></section>
-
         <!-- ===================== composer ===================== -->
         <footer class="composer">
             <div class="composer-inner">
@@ -125,7 +115,10 @@
             </div>
         </footer>
 
-    </div>
+        </div><!-- /chat-side -->
+        </div><!-- /chat-split -->
+
+    </div><!-- /chat-shell -->
 
     <!-- Markdown Renderer -->
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
@@ -133,7 +126,7 @@
     <!-- Trip summary renderer (shared with /trip report page) -->
     <script src="/static/summary.js"></script>
 
-    <!-- Chat logic (WS client, live agent panel, typing effect) — step 3.5 -->
+    <!-- Chat logic (WS client, agent activity strip, typing effect) — steps 3.5 / 3B.3 -->
     <script src="/static/chat.js"></script>
 </body>
 </html>
