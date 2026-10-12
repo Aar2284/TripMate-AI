@@ -1,7 +1,9 @@
-/* TripMate AI — chat page logic (step 3.5).
+/* TripMate AI — chat page logic (steps 3.5 / 3B.2 / 3B.3).
    WebSocket client for /ws/trip: bubbles + markdown, char-by-char typing
-   effect on the final answer, live agent-feed panel updates, error banner
-   with apology + retry, and the landing → chat auto-send handoff.
+   effect on the final answer, inline agent activity strip under the user
+   message (collapses when the answer lands), error banner with apology +
+   retry, left-surface trip summary + itinerary render, and the landing →
+   chat auto-send handoff.
 
    Server protocol (see app.py):
      client → {"type":"start","message":str,"thread_id":str|null}
@@ -13,6 +15,7 @@
 
 const THREAD_KEY = "travel_thread_id";
 const ITINERARY_PREFIX = "trip_itinerary_";
+const ANSWER_PREFIX = "trip_answer_";
 const MAX_QUERY_CHARS = 4000;
 const TYPE_TICK_MS = 16;
 
@@ -27,6 +30,8 @@ const state = {
     shown: 0,          // chars rendered so far by the typing effect
     typingTimer: null,
     dotsShown: false,
+    strip: null,       // inline agent activity strip for the current trip
+    stripCollapsed: false,
 };
 
 /* ---------------------------------------------------------------- utils */
@@ -169,48 +174,74 @@ function stopTyping() {
     }
 }
 
-/* --------------------------------------------------------- agent panel */
+/* --------------------------------------------- left surface (3B.2) */
 
-function setAgentPanel(name, detail) {
-    const nameEl = el("agentName");
-    const detailEl = el("agentDetail");
-    if (nameEl && name) nameEl.textContent = name;
+function hideIdle() {
+    const idle = el("tsIdle");
+    if (idle) idle.classList.add("hidden");
+}
+
+/* Full answer markdown into the left half, under the summary. */
+function renderPlan(answer) {
+    if (!answer) return;
+    const surface = el("planSurface");
+    const md = el("planMd");
+    if (!surface || !md) return;
+    md.innerHTML = renderMarkdown(answer);
+    surface.classList.remove("hidden");
+    hideIdle();
+}
+
+/* ---------------------------------------------------- agent activity strip
+   Inline strip inserted directly under the current user message (3B.3).
+   Shows one live agent label + detail while workers run, then collapses
+   permanently as soon as the answer starts streaming / done / error. */
+
+function ensureAgentStrip(userRow) {
+    const inner = el("messagesInner");
+    if (!inner || !userRow) return null;
+    collapseAgentStrip(); // any leftover strip from a previous run
+
+    const strip = document.createElement("div");
+    strip.className = "agent-strip";
+    strip.setAttribute("role", "status");
+    strip.setAttribute("aria-live", "polite");
+    strip.innerHTML =
+        '<span class="live-dot" aria-hidden="true"></span>' +
+        '<span class="strip-label">Connecting</span>' +
+        '<span class="strip-detail">Opening a live channel to the planning agents…</span>';
+    inner.insertBefore(strip, userRow.nextSibling);
+    state.strip = strip;
+    state.stripCollapsed = false;
+    scrollToEnd(true);
+    return strip;
+}
+
+function updateAgentStrip(label, detail) {
+    const strip = state.strip;
+    if (!strip || state.stripCollapsed) return;
+    const labelEl = strip.querySelector(".strip-label");
+    const detailEl = strip.querySelector(".strip-detail");
+    if (labelEl && label) labelEl.textContent = label;
     if (detailEl && detail) {
         const clean = String(detail);
         detailEl.textContent = clean.length > 180 ? clean.slice(0, 177) + "…" : clean;
     }
 }
 
-function trackNode(agent) {
-    if (!agent) return null;
-    return document.querySelector('.agent-track li[data-agent="' + agent + '"]');
+function collapseAgentStrip() {
+    const strip = state.strip;
+    if (!strip || state.stripCollapsed) return;
+    state.stripCollapsed = true;
+    strip.classList.add("collapsing");
+    const node = strip;
+    setTimeout(() => {
+        if (node && node.parentNode) node.parentNode.removeChild(node);
+    }, 340);
+    state.strip = null;
 }
 
-function activateNode(agent) {
-    const node = trackNode(agent);
-    if (!node) return;
-    document.querySelectorAll(".agent-track li.active").forEach((n) => {
-        if (n !== node) n.classList.remove("active");
-    });
-    node.classList.add("active");
-    node.classList.remove("done");
-}
-
-function finishNode(agent) {
-    const node = trackNode(agent);
-    if (!node) return;
-    node.classList.remove("active");
-    node.classList.add("done");
-}
-
-function finishAllNodes() {
-    document.querySelectorAll(".agent-track li").forEach((n) => {
-        n.classList.remove("active");
-        n.classList.add("done");
-    });
-}
-
-/* Which track node does this detail talk about? */
+/* Which agent does this detail talk about? */
 function nodeFor(detail) {
     const d = String(detail).toLowerCase();
     if (d.includes("flight")) return "flight";
@@ -243,30 +274,20 @@ function applyAgentEvent(ev) {
     const node = nodeFor(detail);
 
     if (ev.type === "budget_update") {
-        activateNode("budget");
-        setAgentPanel(AGENT_LABEL.budget, detail);
+        updateAgentStrip(AGENT_LABEL.budget, detail);
         return;
     }
 
     if (ev.type === "agent_retry" || ev.type === "agent_error") {
-        setAgentPanel(node ? AGENT_LABEL[node] : "Rechecking", detail);
-        if (node) activateNode(node);
+        updateAgentStrip(node ? AGENT_LABEL[node] : "Rechecking", detail);
         return;
     }
 
     // agent_start / agent_thought / status
-    if (node) activateNode(node);
-    setAgentPanel(node ? AGENT_LABEL[node] : "Working", detail);
-
-    // "handed … to the Budget Worker" closes this worker's own step
-    if (/handed/.test(detail)) {
-        if (node && node !== "budget") finishNode(node);
-        activateNode("budget");
-    }
-    if (/assembling/i.test(detail)) {
-        finishNode("budget");
-        activateNode("manager");
-    }
+    let label = node ? AGENT_LABEL[node] : "Working";
+    // "handed … to the Budget Worker" — the receiving worker owns the step
+    if (/handed/.test(detail)) label = AGENT_LABEL.budget;
+    updateAgentStrip(label, detail);
 }
 
 /* ------------------------------------------------------------ errors */
@@ -302,12 +323,10 @@ function resetForNewTrip() {
     state.buffer = "";
     state.shown = 0;
     state.bubble = null;
+    state.strip = null;
+    state.stripCollapsed = false;
     stopTyping();
     hideError();
-    document
-        .querySelectorAll(".agent-track li.active, .agent-track li.done")
-        .forEach((n) => n.classList.remove("active", "done"));
-    setAgentPanel("Standing by", "Agents are working on your request…");
 }
 
 function updateThreadLabels(threadId) {
@@ -363,7 +382,7 @@ function ensureWS() {
                     "Sorry — the connection to the planning agents was lost. " +
                     "Press Retry and we'll recheck your trip."
                 );
-                setAgentPanel("Disconnected", "Connection lost — press Retry to resume.");
+                collapseAgentStrip();
             }
         };
     });
@@ -396,6 +415,7 @@ function handleEvent(ev) {
 
         case "message": {
             if (state.dotsShown) hideTypingDots();
+            collapseAgentStrip(); // answer arrived — strip is done
             if (!state.bubble) ensureAiBubble();
             state.buffer += ev.content || "";
             startTyping();
@@ -428,16 +448,22 @@ function finishTrip(ev) {
         stamp.classList.remove("hidden");
     }
 
-    finishAllNodes();
-    setAgentPanel(
-        "Trip ready",
-        (ev.llm_calls || 0) + " LLM calls · itinerary assembled" +
-        (ev.phase && ev.phase !== "done" ? " · phase: " + ev.phase : "")
-    );
+    collapseAgentStrip();
 
     if (ev.thread_id) {
         state.threadId = ev.thread_id;
         updateThreadLabels(ev.thread_id);
+    }
+
+    const answer = ev.answer || state.buffer;
+    if (answer) {
+        try {
+            localStorage.setItem(
+                ANSWER_PREFIX + (ev.thread_id || state.threadId || ""),
+                answer
+            );
+        } catch (e) { /* quota / private mode */ }
+        renderPlan(answer);
     }
 
     if (ev.itinerary_json) {
@@ -458,11 +484,11 @@ function finishTrip(ev) {
 function failTrip(detail) {
     stopTyping();
     setRunning(false);
+    collapseAgentStrip();
     showError(
         "Sorry — something went wrong while planning: " + detail +
         " We're rechecking now — press Retry to run it again."
     );
-    setAgentPanel("Needs attention", detail);
 }
 
 /* ------------------------------------------------------- user actions */
@@ -489,18 +515,18 @@ async function sendChat(messageOverride) {
     resetForNewTrip();
     state.lastMessage = text;
     hideChips();
-    appendUserBubble(text);
+    const userRow = appendUserBubble(text);
+    ensureAgentStrip(userRow);
     if (input) {
         input.value = "";
         autoGrow(input);
     }
 
     setRunning(true);
-    setAgentPanel("Connecting", "Opening a live channel to the planning agents…");
 
     try {
         await sendStart(text);
-        setAgentPanel("Planner Manager", "Request sent — the manager is reading it…");
+        updateAgentStrip("Planner Manager", "Request sent — the manager is reading it…");
     } catch (e) {
         failTrip("could not reach the planning service.");
     }
@@ -520,6 +546,7 @@ document.addEventListener("trip:done", function (e) {
             itin,
             state.threadId ? "/trip/" + state.threadId : null
         );
+        hideIdle();
     }
 });
 
@@ -561,12 +588,19 @@ document.addEventListener("DOMContentLoaded", function () {
         });
     }
 
-    // restore this thread's trip summary after a refresh (step 3.6)
+    // restore this thread's summary + plan after a refresh (steps 3.6 / 3B.2)
     if (!q && state.threadId) {
         try {
             const stash = localStorage.getItem(ITINERARY_PREFIX + state.threadId);
-            renderTripSummary(JSON.parse(stash), state.threadId ? "/trip/" + state.threadId : null);
+            if (stash) {
+                renderTripSummary(JSON.parse(stash), "/trip/" + state.threadId);
+                hideIdle();
+            }
         } catch (e) { /* corrupt stash / private mode */ }
+        try {
+            const answer = localStorage.getItem(ANSWER_PREFIX + state.threadId);
+            if (answer) renderPlan(answer);
+        } catch (e) { /* private mode */ }
     }
 
     // first query from the landing runs immediately
