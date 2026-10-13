@@ -146,6 +146,9 @@ def assemble_itinerary(state: dict[str, Any]) -> dict[str, Any]:
         "hotels": hotels,
         "transport": transport,
         "days": day_cards,
+        # Grounded destination facts (step 1.12) — surfaced by the UI's
+        # "Good to know" card instead of only inside the markdown answer.
+        "good_to_know": str(state.get("destination_brief") or "").strip(),
         "totals": {
             "verified_cost": round(verified, 2),
             "unverified_items": unverified,
