@@ -552,6 +552,79 @@ def _render_answer(result: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _render_debrief(result: dict[str, Any]) -> str:
+    """Short conversational reply for the chat bubble (UX rework 3B.3b).
+
+    Deterministic (no LLM) and deliberately NOT the report: it tells the
+    user what the team *did and found* — counts, budget verdict, what is
+    waiting on the left surface. The full day-by-day report lives there.
+    """
+    itinerary = result.get("itinerary_json")
+    if not itinerary:
+        return (
+            "I'm sorry — I couldn't build an itinerary within your "
+            "budget. Try raising the budget or shortening the trip, "
+            "then send it again and I'll recheck."
+        )
+
+    trip = itinerary.get("trip", {})
+    totals = itinerary.get("totals", {})
+    currency = trip.get("currency") or ""
+    days = trip.get("days") or 1
+    origin = trip.get("origin") or ""
+    dest = trip.get("destination") or "your destination"
+    route = f"{origin} → {dest}" if origin else str(dest)
+
+    activities = sum(
+        1
+        for card in itinerary.get("days") or []
+        for act in card.get("activities") or []
+        if act.get("kind") == "activity"
+    )
+    flights = len(itinerary.get("flights") or [])
+    stays = len(itinerary.get("hotels") or [])
+
+    def _n(value: float) -> str:
+        return f"{value:,.0f}"
+
+    verified = float(totals.get("verified_cost") or 0)
+    budget = float(totals.get("budget_total") or 0)
+    unverified = int(totals.get("unverified_items") or 0)
+
+    parts = [
+        f"Done — your {days}-day {route} trip is ready.",
+        "",
+        f"I checked {flights} live flight option(s) and {stays} stay(s), "
+        f"slotted {activities} activities across {days} days, then ran "
+        f"everything past the budget gate: {_n(verified)} {currency} of "
+        f"{_n(budget)} {currency} verified so far"
+        + (
+            f", {unverified} price(s) still unverified — flagged, not guessed."
+            if unverified
+            else ", every price verified."
+        ),
+        "",
+    ]
+
+    if totals.get("within_budget"):
+        parts.append(
+            f"✅ Within budget — {_n(max(budget - verified, 0))} {currency} "
+            "left to spare."
+        )
+    else:
+        over = max(verified - budget, 0)
+        parts.append(
+            f"❌ Over budget by {_n(over)} {currency} on verified costs — "
+            "trim a few picks and I'll recheck."
+        )
+    parts.append("")
+    parts.append(
+        "Your day-by-day plan, budget charts and local tips are open on "
+        "the left — open any day to see the hour-by-hour detail."
+    )
+    return "\n".join(parts)
+
+
 # Default compiled graph (real workers, PG/in-memory checkpointer).
 # Phase 2 builds a fresh one per socket with the WS event bridge.
 checkpointer = _default_checkpointer()
