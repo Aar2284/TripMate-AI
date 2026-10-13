@@ -7,8 +7,9 @@ WS protocol (/ws/trip):
     agent_start | agent_thought | agent_error | agent_retry |
     budget_update | status          → {"type": ..., "detail": str}
     message (chunks)                → {"type": "message", "content": str, "final": bool}
-    done                            → {"type": "done", "thread_id": ..., "answer": ...,
-                                       "llm_calls": N, "phase": ..., "itinerary_json": ...}
+    done                            → {"type": "done", "thread_id": ..., "answer": <debrief>,
+                                       "report": <full markdown>, "llm_calls": N, "phase": ...,
+                                       "itinerary_json": ...}
     error                           → {"type": "error", "detail": str}
 """
 
@@ -46,6 +47,16 @@ app.mount(
     StaticFiles(directory=str(BASE_DIR / "static")),
     name="static",
 )
+
+
+@app.middleware("http")
+async def static_no_cache(request: Request, call_next):
+    """Never let the browser pair fresh HTML with a stale stylesheet
+    (that mismatch broke the chat layout once — UX rework 3B.3b)."""
+    response = await call_next(request)
+    if request.url.path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-cache, must-revalidate"
+    return response
 
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 
@@ -213,7 +224,9 @@ async def ws_trip(websocket: WebSocket):
                 if event.get("type") == "done" and event.get("thread_id"):
                     TRIP_STORE[str(event["thread_id"])] = {
                         "itinerary": event.get("itinerary_json"),
-                        "answer": event.get("answer") or "",
+                        # full markdown report for /trip (the chat bubble
+                        # keeps only the short debrief from event["answer"])
+                        "answer": event.get("report") or event.get("answer") or "",
                         "llm_calls": event.get("llm_calls", 0),
                         "saved_at": datetime.now().isoformat(timespec="seconds"),
                     }
