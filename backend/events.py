@@ -9,7 +9,9 @@ handler can await events in order and push them to the client.
 Event types pushed to the client (the WS protocol):
 ``agent_start``, ``agent_thought``, ``agent_error``, ``agent_retry``,
 ``budget_update``, ``status`` (all with ``detail``), then ``message``
-chunks of the final answer, then ``done``, or ``error`` on failure.
+chunks of the short chat debrief, then ``done`` (carrying both the
+debrief in ``answer`` and the full markdown report in ``report``),
+or ``error`` on failure.
 """
 
 from __future__ import annotations
@@ -20,7 +22,7 @@ from typing import Any, AsyncIterator
 
 from langchain_core.messages import HumanMessage
 
-from backend.graph import _render_answer, build_graph, checkpointer
+from backend.graph import _render_answer, _render_debrief, build_graph, checkpointer
 
 _CHUNK_CHARS = 60
 _CHUNK_DELAY_S = 0.015   # ~4k chars/s — typing-effect friendly
@@ -59,8 +61,9 @@ async def stream_trip(
     """Run one trip on a worker thread and yield WS events in order.
 
     Sequence: live agent/budget/status events (as they happen) →
-    ``message`` chunks of the final answer → ``done``. Any failure
-    yields ``error`` instead of ``done``.
+    ``message`` chunks of the short chat debrief → ``done`` (debrief in
+    ``answer``, full report in ``report``). Any failure yields ``error``
+    instead of ``done``.
     """
     thread_id = thread_id or f"user_{uuid.uuid4().hex}"
     bridge = EventBridge()
@@ -93,23 +96,27 @@ async def stream_trip(
             yield {"type": "error", "detail": str(exc)}
             return
 
-        # Final answer as streamed chunks (client reassembles / types it out).
-        answer = _render_answer(result) or ""
-        if not answer:
+        # Short conversational debrief as streamed chunks (what the chat
+        # types out) — the full report goes to `done.report` and is shown
+        # on the left surface / /trip page, never echoed in the bubble.
+        report = _render_answer(result) or ""
+        debrief = _render_debrief(result) or report
+        if not debrief:
             yield {"type": "message", "content": "", "final": True}
-        for start in range(0, len(answer), _CHUNK_CHARS):
-            chunk = answer[start : start + _CHUNK_CHARS]
+        for start in range(0, len(debrief), _CHUNK_CHARS):
+            chunk = debrief[start : start + _CHUNK_CHARS]
             yield {
                 "type": "message",
                 "content": chunk,
-                "final": start + _CHUNK_CHARS >= len(answer),
+                "final": start + _CHUNK_CHARS >= len(debrief),
             }
             await asyncio.sleep(_CHUNK_DELAY_S)
 
         yield {
             "type": "done",
             "thread_id": thread_id,
-            "answer": answer,
+            "answer": debrief,
+            "report": report,
             "llm_calls": result.get("llm_calls", 0),
             "phase": result.get("phase"),
             "itinerary_json": result.get("itinerary_json"),
