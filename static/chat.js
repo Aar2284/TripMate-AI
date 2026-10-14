@@ -16,6 +16,8 @@
 const THREAD_KEY = "travel_thread_id";
 const ITINERARY_PREFIX = "trip_itinerary_";
 const ANSWER_PREFIX = "trip_answer_";
+const CHATLOG_PREFIX = "chat_log_";
+const CHATLOG_MAX = 30;
 const MAX_QUERY_CHARS = 4000;
 const TYPE_TICK_MS = 16;
 
@@ -174,22 +176,93 @@ function stopTyping() {
     }
 }
 
-/* --------------------------------------------- left surface (3B.2) */
+/* --------------------------------------------- left surface (3B.2 / 3B.4) */
 
 function hideIdle() {
     const idle = el("tsIdle");
     if (idle) idle.classList.add("hidden");
 }
 
-/* Full answer markdown into the left half, under the summary. */
-function renderPlan(answer) {
-    if (!answer) return;
+/* Left half = the full structured report from itinerary_json (day bars,
+   bookings, day-card accordions, good-to-know). Markdown only as a
+   fallback when there is no itinerary (apology path). */
+function renderReport(itin, fallbackText) {
     const surface = el("planSurface");
-    const md = el("planMd");
-    if (!surface || !md) return;
-    md.innerHTML = renderMarkdown(answer);
+    const body = el("planBody");
+    if (!surface || !body) return;
+    let html = "";
+    if (itin && itin.trip) {
+        html = dayBarsHtml(itin) + renderItinerary(itin);
+    } else if (fallbackText) {
+        html = '<div class="result-box">' + renderMarkdown(fallbackText) + "</div>";
+    }
+    if (!html) return;
+    body.innerHTML = html;
     surface.classList.remove("hidden");
     hideIdle();
+}
+
+/* ------------------------------------------- conversation history (3B.3b) */
+
+function logKey() {
+    return CHATLOG_PREFIX + (state.threadId || "pending");
+}
+
+function pushLog(role, text) {
+    if (!text) return;
+    try {
+        const key = logKey();
+        const items = JSON.parse(localStorage.getItem(key) || "[]");
+        items.push({ role: role, text: String(text), t: nowStamp() });
+        localStorage.setItem(key, JSON.stringify(items.slice(-CHATLOG_MAX)));
+    } catch (e) { /* quota / private mode */ }
+}
+
+/* The first trip of a fresh session only learns its thread id at `done`
+   — move anything logged under "pending" onto the real thread. */
+function migratePendingLog(threadId) {
+    if (!threadId) return;
+    try {
+        const raw = localStorage.getItem(CHATLOG_PREFIX + "pending");
+        if (!raw) return;
+        const pending = JSON.parse(raw);
+        const existing = JSON.parse(
+            localStorage.getItem(CHATLOG_PREFIX + threadId) || "[]"
+        );
+        localStorage.setItem(
+            CHATLOG_PREFIX + threadId,
+            JSON.stringify(existing.concat(pending).slice(-CHATLOG_MAX))
+        );
+        localStorage.removeItem(CHATLOG_PREFIX + "pending");
+    } catch (e) { /* corrupt stash / private mode */ }
+}
+
+/* Rebuild user + planner rows after a refresh. Returns true if history
+   was shown (so the caller can hide the quick chips). */
+function restoreHistory(threadId) {
+    let items = null;
+    try {
+        items = JSON.parse(localStorage.getItem(CHATLOG_PREFIX + threadId) || "null");
+    } catch (e) {
+        items = null;
+    }
+    if (!items || !items.length) return false;
+    const inner = el("messagesInner");
+    if (!inner) return false;
+    items.forEach((it) => {
+        const row = document.createElement("div");
+        row.className = "row " + (it.role === "user" ? "user" : "ai");
+        const body =
+            it.role === "user"
+                ? escapeHtml(it.text || "")
+                : renderMarkdown(it.text || "");
+        const stamp = it.t
+            ? '<span class="stamp">' + escapeHtml(String(it.t)) + "</span>"
+            : "";
+        row.innerHTML = '<div class="bubble">' + body + stamp + "</div>";
+        inner.insertBefore(row, el("chatError") || el("typing"));
+    });
+    return true;
 }
 
 /* ---------------------------------------------------- agent activity strip
@@ -453,17 +526,18 @@ function finishTrip(ev) {
     if (ev.thread_id) {
         state.threadId = ev.thread_id;
         updateThreadLabels(ev.thread_id);
+        migratePendingLog(ev.thread_id);
     }
 
     const answer = ev.answer || state.buffer;
     if (answer) {
+        pushLog("assistant", answer);
         try {
             localStorage.setItem(
                 ANSWER_PREFIX + (ev.thread_id || state.threadId || ""),
                 answer
             );
         } catch (e) { /* quota / private mode */ }
-        renderPlan(answer);
     }
 
     if (ev.itinerary_json) {
@@ -473,6 +547,9 @@ function finishTrip(ev) {
                 JSON.stringify(ev.itinerary_json)
             );
         } catch (e) { /* quota / private mode */ }
+        renderReport(ev.itinerary_json, null);
+    } else if (answer) {
+        renderReport(null, answer);
     }
 
     setRunning(false);
@@ -516,6 +593,7 @@ async function sendChat(messageOverride) {
     state.lastMessage = text;
     hideChips();
     const userRow = appendUserBubble(text);
+    pushLog("user", text);
     ensureAgentStrip(userRow);
     if (input) {
         input.value = "";
@@ -542,10 +620,7 @@ function retryTrip() {
 document.addEventListener("trip:done", function (e) {
     const itin = e && e.detail && e.detail.itinerary_json;
     if (itin) {
-        renderTripSummary(
-            itin,
-            state.threadId ? "/trip/" + state.threadId : null
-        );
+        renderTripSummary(itin);
         hideIdle();
     }
 });
@@ -588,19 +663,21 @@ document.addEventListener("DOMContentLoaded", function () {
         });
     }
 
-    // restore this thread's summary + plan after a refresh (steps 3.6 / 3B.2)
+    // restore this thread's conversation + full report after a refresh
+    // (steps 3.6 / 3B.2 / 3B.3b / 3B.4)
     if (!q && state.threadId) {
+        if (restoreHistory(state.threadId)) hideChips();
         try {
             const stash = localStorage.getItem(ITINERARY_PREFIX + state.threadId);
             if (stash) {
-                renderTripSummary(JSON.parse(stash), "/trip/" + state.threadId);
-                hideIdle();
+                const itin = JSON.parse(stash);
+                renderTripSummary(itin);
+                renderReport(itin, null);
+            } else {
+                const answer = localStorage.getItem(ANSWER_PREFIX + state.threadId);
+                if (answer) renderReport(null, answer);
             }
         } catch (e) { /* corrupt stash / private mode */ }
-        try {
-            const answer = localStorage.getItem(ANSWER_PREFIX + state.threadId);
-            if (answer) renderPlan(answer);
-        } catch (e) { /* private mode */ }
     }
 
     // first query from the landing runs immediately
