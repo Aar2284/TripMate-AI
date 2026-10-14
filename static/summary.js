@@ -1,6 +1,8 @@
-/* Trip summary renderer — shared by the chat page (step 3.6) and the
-   /trip/{id} report page (step 3.7). Pure view code: takes itinerary_json
-   and paints budget bar + cost-split donut into #tripSummary. */
+/* Trip summary renderer — shared by the chat page (steps 3.6 / 3B.4) and
+   the /trip/{id} report page (step 3.7). Pure view code: takes
+   itinerary_json and paints the budget card, the structured day-by-day
+   report, and the budget/day/category charts. No navigation links —
+   the chat's left half IS the full report (UX rework 3B.4). */
 
 const TS_COLORS = {
     flights: "#D9542B",
@@ -88,9 +90,10 @@ function donutSvg(split) {
     );
 }
 
-/* renderTripSummary(itinerary_json, reportUrl?)
-   reportUrl — when given, the head gets a "Full report →" link (chat page). */
-function renderTripSummary(itin, reportUrl) {
+/* renderTripSummary(itinerary_json) — budget card only.
+   (The old "Full report →" link was removed in 3B.4: on the chat page
+   the left half already shows the full report.) */
+function renderTripSummary(itin) {
     const section = document.getElementById("tripSummary");
     if (!section || !itin || !itin.trip) return;
 
@@ -121,12 +124,6 @@ function renderTripSummary(itin, reportUrl) {
         (typeof trip.days === "number" ? trip.days : "?") +
         (trip.days === 1 ? " day" : " days") +
         (currency ? " · " + escapeHtml(String(currency)) : "");
-
-    const reportLink = reportUrl
-        ? '<a class="ts-report" href="' +
-          escapeHtml(String(reportUrl)) +
-          '">Full report →</a>'
-        : "";
 
     const budgetLine =
         budget > 0
@@ -167,7 +164,6 @@ function renderTripSummary(itin, reportUrl) {
         '<div class="ts-head">' +
         '<div><span class="ts-eyebrow">Trip summary</span>' +
         "<h2>" + title + "</h2></div>" +
-        reportLink +
         '<span class="ts-chip">' + days + "</span>" +
         "</div>" +
         '<div class="ts-grid">' +
@@ -192,4 +188,225 @@ function renderTripSummary(itin, reportUrl) {
         "</div>";
 
     section.classList.remove("hidden");
+}
+
+/* ============================================================
+   Structured full report (3B.4) — bookings, day cards, note.
+   ============================================================ */
+
+function costChip(cost, currency, kind) {
+    if (typeof cost === "number" && isFinite(cost)) {
+        return '<span class="rc-cost">' + money(cost, currency) + "</span>";
+    }
+    if (kind === "hotel") {
+        // hotel totals are counted once in the summary — a per-day
+        // "unverified" chip on every stay line would misstate things
+        return '<span class="rc-cost muted">in stay total</span>';
+    }
+    return '<span class="rc-cost unverified">unverified</span>';
+}
+
+/* Bookings strip + day-card accordions + good-to-know note. */
+function renderItinerary(itin) {
+    if (!itin || !itin.trip) return "";
+    const currency =
+        (itin.totals && itin.totals.currency) || itin.trip.currency || "";
+    let html = "";
+
+    // ---- bookings strip ------------------------------------------
+    const flights = (itin.flights || []).filter(Boolean);
+    const hotels = (itin.hotels || []).filter(Boolean);
+    if (flights.length || hotels.length) {
+        html += '<div class="rc-bookings">';
+        flights.forEach((f) => {
+            const status = f.status
+                ? '<span class="rc-status' +
+                  (/delay/i.test(String(f.status)) ? " bad" : "") +
+                  '">' + escapeHtml(String(f.status)) + "</span>"
+                : "";
+            html +=
+                '<div class="rc-book"><span class="rc-ico" aria-hidden="true">✈</span>' +
+                "<div><b>" + escapeHtml(String(f.description || "Flight")) +
+                "</b>" + status + "</div></div>";
+        });
+        hotels.forEach((h) => {
+            const why = h.why
+                ? '<span class="rc-sub">' + escapeHtml(String(h.why)) + "</span>"
+                : "";
+            const price =
+                typeof h.cost === "number"
+                    ? '<span class="rc-cost">' + money(h.cost, currency) + "</span>"
+                    : '<span class="rc-cost unverified">unverified</span>';
+            html +=
+                '<div class="rc-book"><span class="rc-ico" aria-hidden="true">🏨</span>' +
+                "<div><b>" + escapeHtml(String(h.name || "Stay")) + "</b>" + why +
+                "</div>" + price + "</div>";
+        });
+        html += "</div>";
+    }
+
+    // ---- day cards (native <details> = zero-JS interactivity) -----
+    const days = itin.days || [];
+    html += '<div class="rc-days">';
+    days.forEach((card, i) => {
+        const acts = card.activities || [];
+        const open = i === 0 ? " open" : "";
+        html +=
+            '<details class="rc-day"' + open + ">" +
+            '<summary><span class="rc-daynum">Day ' +
+            (card.day != null ? card.day : i + 1) +
+            '</span><span class="rc-daysum">' +
+            escapeHtml(String(card.summary || acts.length + " items")) +
+            '</span><span class="rc-chev" aria-hidden="true"></span></summary>';
+        if (acts.length) {
+            html += '<div class="rc-acts">';
+            acts.forEach((a) => {
+                const time = a.time && a.time !== "—" ? a.time : "•";
+                html +=
+                    '<div class="rc-act">' +
+                    '<span class="rc-time">' + escapeHtml(String(time)) + "</span>" +
+                    '<span class="rc-name">' + escapeHtml(String(a.activity || "")) + "</span>" +
+                    costChip(a.cost, a.currency || currency, a.kind) +
+                    "</div>";
+            });
+            html += "</div>";
+        } else {
+            html += '<div class="rc-acts"><div class="rc-empty">Nothing planned yet.</div></div>';
+        }
+        html += "</details>";
+    });
+    html += "</div>";
+
+    // ---- grounded facts ------------------------------------------
+    const note = String(itin.good_to_know || "").trim();
+    if (note) {
+        html +=
+            '<div class="rc-note"><b>Good to know</b><p>' +
+            escapeHtml(note).replace(/\n/g, "<br>") +
+            "</p></div>";
+    }
+    return html;
+}
+
+/* ============================================================
+   Charts (3B.4) — budget spent/left, cost per day, categories.
+   All derived from verified numbers only.
+   ============================================================ */
+
+function chartHead(eyebrow, title) {
+    return (
+        '<div class="ch-head"><span class="ts-eyebrow">' + eyebrow +
+        "</span><h3>" + title + "</h3></div>"
+    );
+}
+
+/* Verified activity/transport spend per day (vertical bars). */
+function dayBarsHtml(itin) {
+    const days = (itin && itin.days) || [];
+    if (!days.length) return "";
+    const currency =
+        (itin.totals && itin.totals.currency) ||
+        (itin.trip && itin.trip.currency) || "";
+    const vals = days.map((card) =>
+        (card.activities || []).reduce((sum, a) => {
+            const c = a && a.cost;
+            return sum +
+                (typeof c === "number" && isFinite(c) && c >= 0 ? c : 0);
+        }, 0)
+    );
+    const max = Math.max.apply(null, vals.concat([0]));
+    if (max <= 0) {
+        return (
+            '<div class="ch-card">' + chartHead("Spend shape", "Cost per day") +
+            '<div class="ts-empty">No verified per-day spend yet — unverified prices are never charted.</div></div>'
+        );
+    }
+    const bars = days
+        .map((card, i) => {
+            const v = vals[i];
+            const pct = Math.max(4, Math.round((v / max) * 100));
+            const label = v > 0 ? shortMoney(v) : "";
+            return (
+                '<div class="ch-day" title="Day ' +
+                (card.day != null ? card.day : i + 1) + ": " +
+                money(v, currency) + '">' +
+                '<span class="ch-val">' + label + "</span>" +
+                '<div class="ch-bar" style="height:' + pct + '%"></div>' +
+                '<span class="ch-lbl">D' + (card.day != null ? card.day : i + 1) + "</span>" +
+                "</div>"
+            );
+        })
+        .join("");
+    return (
+        '<div class="ch-card">' + chartHead("Spend shape", "Cost per day") +
+        '<div class="ch-days">' + bars + "</div>" +
+        '<p class="ch-note">Verified activity &amp; transport spend per day — flights and stays are counted once in the totals.</p>' +
+        "</div>"
+    );
+}
+
+/* Spent vs remaining budget (horizontal stacked bar + big numbers). */
+function budgetSplitHtml(itin) {
+    if (!itin || !itin.trip) return "";
+    const t = itin.totals || {};
+    const currency = t.currency || itin.trip.currency || "";
+    const budget =
+        typeof t.budget_total === "number" && t.budget_total > 0
+            ? t.budget_total
+            : (typeof itin.trip.budget_total === "number" ? itin.trip.budget_total : 0);
+    const spent = typeof t.verified_cost === "number" ? t.verified_cost : 0;
+    const left = Math.max(budget - spent, 0);
+    const pct = budget > 0 ? Math.min(100, (spent / budget) * 100) : spent > 0 ? 100 : 0;
+    const unverified = t.unverified_items || 0;
+    const verdict = t.within_budget
+        ? '<span class="ch-ok">✅ Within budget</span>'
+        : '<span class="ch-warn">❌ Over budget</span>';
+    return (
+        '<div class="ch-card">' + chartHead("Budget", "Spent vs left") +
+        '<div class="ch-amounts">' +
+        '<div><span>Verified spent</span><b>' + money(spent, currency) + "</b></div>" +
+        '<div><span>Left</span><b>' + money(left, currency) + "</b></div>" +
+        "</div>" +
+        '<div class="ch-split"><div class="ch-spent" style="width:' + pct.toFixed(1) + '%"></div></div>' +
+        '<div class="ch-legend"><span>of ' + money(budget, currency) + " budget</span>" +
+        verdict +
+        (unverified > 0
+            ? '<span class="ch-warn">' + unverified + " unverified price(s) not counted</span>"
+            : '<span class="ch-ok">all prices verified</span>') +
+        "</div></div>"
+    );
+}
+
+/* Category comparison (horizontal bars, relative to the biggest slice). */
+function categoryBarsHtml(itin) {
+    if (!itin || !itin.trip) return "";
+    const currency =
+        (itin.totals && itin.totals.currency) || itin.trip.currency || "";
+    const split = categorySplit(itin);
+    const keys = ["flights", "hotels", "activities", "transport"].filter(
+        (k) => split[k] > 0
+    );
+    if (!keys.length) {
+        return (
+            '<div class="ch-card">' + chartHead("Breakdown", "Where the money goes") +
+            '<div class="ts-empty">Nothing priced yet.</div></div>'
+        );
+    }
+    const max = Math.max.apply(null, keys.map((k) => split[k]));
+    const rows = keys
+        .map((k) => {
+            const pct = Math.max(3, Math.round((split[k] / max) * 100));
+            return (
+                '<div class="ch-cat">' +
+                '<span class="ch-cat-lbl">' + TS_LABELS[k] + "</span>" +
+                '<div class="ch-cat-track"><div class="ch-cat-fill" style="width:' +
+                pct + "%;background:" + TS_COLORS[k] + '"></div></div>' +
+                "<b>" + money(split[k], currency) + "</b></div>"
+            );
+        })
+        .join("");
+    return (
+        '<div class="ch-card">' + chartHead("Breakdown", "Where the money goes") +
+        '<div class="ch-cats">' + rows + "</div></div>"
+    );
 }
