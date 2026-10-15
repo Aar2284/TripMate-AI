@@ -1,10 +1,9 @@
-/* Trip report page logic (step 3.7).
-   Renders the shared trip summary + markdown plan into the read-only
-   /trip/{thread_id} report, and wires Copy link / Download PDF. */
+/* Trip report page logic (steps 3.7 / 3B.4).
+   Renders the shared summary card, the budget/day/category charts, and
+   the structured day-by-day report — and wires Copy link / Download PDF. */
 
 (function () {
     const data = window.TRIP_DATA;
-    const answer = window.TRIP_ANSWER || "";
     const trip = (data && data.trip) || {};
 
     // ---- hero title + meta ------------------------------------------
@@ -29,23 +28,21 @@
         metaEl.textContent = bits.join(" · ") || "Itinerary ready";
     }
 
-    // ---- summary panel (shared renderer from summary.js) -------------
-    if (data) renderTripSummary(data, null);
+    if (!data) return;
 
-    // ---- markdown plan ------------------------------------------------
-    const ansEl = document.getElementById("tripAnswer");
-    if (ansEl) {
-        let html;
-        try {
-            html = window.marked ? marked.parse(answer) : null;
-        } catch (e) {
-            html = null;
-        }
-        if (html == null) {
-            html = escapeHtml(answer).replace(/\n/g, "<br>");
-        }
-        ansEl.innerHTML = html || "<p>No itinerary text was produced.</p>";
+    // ---- summary card + charts (3B.4) -------------------------------
+    renderTripSummary(data);
+    const charts = document.getElementById("reportCharts");
+    if (charts) {
+        charts.innerHTML =
+            budgetSplitHtml(data) +
+            categoryBarsHtml(data) +
+            dayBarsHtml(data);
     }
+
+    // ---- structured day-by-day report (3B.4) ------------------------
+    const itin = document.getElementById("reportItinerary");
+    if (itin) itin.innerHTML = renderItinerary(data);
 })();
 
 function copyTripLink() {
