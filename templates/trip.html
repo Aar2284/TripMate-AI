@@ -48,14 +48,23 @@
             </div>
         </section>
 
-        <!-- ===================== summary panel (step 3.6 renderer) ===================== -->
-        <section id="tripSummary" class="trip-summary hidden" aria-label="Trip summary"></section>
+        <!-- ===================== report + charts (3B.4) =====================
+             left: summary card + day-by-day report
+             right: budget / category / cost-per-day charts              -->
+        <div class="report-grid">
+            <div class="report-main">
+                <section id="tripSummary" class="trip-summary hidden" aria-label="Trip summary"></section>
 
-        <!-- ===================== the plan ===================== -->
-        <section class="report-answer-wrap">
-            <h2>The plan</h2>
-            <div id="tripAnswer" class="result-box report-answer"></div>
-        </section>
+                <section class="report-itin">
+                    <div class="report-sec-head">
+                        <span class="ts-eyebrow">Full report</span>
+                        <h2>Day by day</h2>
+                    </div>
+                    <div id="reportItinerary"></div>
+                </section>
+            </div>
+            <div class="report-charts" id="reportCharts" aria-label="Budget charts"></div>
+        </div>
 
         <footer class="report-foot">
             Built with FastAPI · LangGraph · Groq · Tavily · AviationStack —
@@ -66,17 +75,16 @@
     <!-- data handed off by the server (step 3.7) -->
     <script>
         window.TRIP_DATA = {{ itinerary | tojson }};
-        window.TRIP_ANSWER = {{ answer | tojson }};
         window.TRIP_THREAD = {{ thread_id | tojson }};
     </script>
 
-    <!-- Markdown Renderer -->
+    <!-- Markdown Renderer (fallback for the good-to-know text) -->
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
 
     <!-- PDF export -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
 
-    <!-- shared trip summary renderer + report page logic -->
+    <!-- shared trip summary/itinerary renderer + report page logic -->
     <script src="/static/summary.js"></script>
     <script src="/static/trip.js"></script>
 </body>
