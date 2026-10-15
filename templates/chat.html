@@ -28,11 +28,7 @@
             </div>
             <div class="chat-title">
                 <h1>TripMate AI</h1>
-                <p>
-                    Multi-agent trip planner ·
-                    {% if thread_id %}<code id="threadLabel">{{ thread_id }}</code>
-                    {% else %}<code id="threadLabel">new trip</code>{% endif %}
-                </p>
+                <p>Multi-agent trip planner · live data only</p>
             </div>
             <span class="status-pill"><span class="status-dot"></span> agents online</span>
         </header>
@@ -50,10 +46,10 @@
                     <p>Send a request on the right — verified costs, budget and the day-by-day plan appear here while you keep chatting.</p>
                 </div>
                 <section id="tripSummary" class="trip-summary hidden" aria-label="Trip summary"></section>
-                <section class="plan-surface hidden" id="planSurface" aria-label="Itinerary">
-                    <span class="ts-eyebrow">Itinerary</span>
-                    <h3>The plan</h3>
-                    <div class="result-box plan-md" id="planMd"></div>
+                <section class="plan-surface hidden" id="planSurface" aria-label="Full report">
+                    <span class="ts-eyebrow">Full report</span>
+                    <h3>Your trip, day by day</h3>
+                    <div class="plan-body" id="planBody"></div>
                 </section>
             </aside>
 
