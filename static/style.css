@@ -775,12 +775,10 @@ body.chat-page::before { display: none; }
     color: var(--ink);
 }
 
-.plan-md {
-    background: var(--card);
-    border: 1px solid var(--line);
-    border-radius: 18px;
-    padding: 20px 22px;
-    box-shadow: var(--shadow);
+/* structured day-by-day report body (3B.4) */
+.plan-body {
+    display: grid;
+    gap: 14px;
 }
 
 .messages {
@@ -1496,25 +1494,7 @@ body.chat-page::before { display: none; }
 }
 
 
-/* ---- full report link inside the summary head (step 3.7) ---- */
-.ts-report {
-    font-family: var(--sans);
-    font-size: 12.5px;
-    font-weight: 600;
-    color: var(--terra);
-    text-decoration: none;
-    white-space: nowrap;
-    border: 1px solid rgba(217, 84, 43, 0.4);
-    border-radius: 999px;
-    padding: 5px 12px;
-    transition: background 0.15s ease;
-}
-
-.ts-report:hover {
-    background: rgba(217, 84, 43, 0.08);
-}
-
-/* ---- /trip/{id} report page (step 3.7) ---- */
+/* ---- /trip/{id} report page (steps 3.7 / 3B.4) ---- */
 .trip-page {
     background:
         radial-gradient(1200px 500px at 80% -10%, rgba(233, 161, 59, 0.14), transparent 60%),
@@ -1524,14 +1504,16 @@ body.chat-page::before { display: none; }
     font-family: var(--sans);
 }
 
+/* Full-bleed report: sections carry their own cards, the page itself
+   only constrains inner reading width (3B.4). */
 .report {
-    width: min(880px, calc(100% - 32px));
-    margin: 28px auto 48px;
-    background: var(--card);
-    border: 1px solid var(--line);
-    border-radius: 22px;
-    box-shadow: var(--shadow);
-    overflow: hidden;
+    width: 100%;
+    margin: 0;
+    background: transparent;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+    overflow: visible;
 }
 
 .report-top {
@@ -1568,6 +1550,11 @@ body.chat-page::before { display: none; }
 }
 
 .report-top .back-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    width: auto;
+    height: auto;
     font-family: var(--sans);
     font-size: 13px;
     font-weight: 600;
@@ -1576,6 +1563,7 @@ body.chat-page::before { display: none; }
     border: 1px solid var(--line);
     border-radius: 999px;
     padding: 6px 14px;
+    white-space: nowrap;
     transition: all 0.15s ease;
 }
 
@@ -1624,34 +1612,74 @@ body.chat-page::before { display: none; }
     margin-bottom: 10px;
 }
 
+/* ---- full-bleed report layout (3B.4) ---- */
+.report-top {
+    background: var(--card);
+}
+
+.report-hero,
+.report-grid,
+.report-foot {
+    width: min(1360px, calc(100% - 40px));
+    margin-inline: auto;
+}
+
+.report-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    gap: 22px;
+    align-items: start;
+    padding: 6px 0 4px;
+}
+
+.report-main {
+    display: grid;
+    gap: 18px;
+    align-content: start;
+    min-width: 0;
+}
+
+.report-charts {
+    display: grid;
+    gap: 16px;
+    min-width: 0;
+    align-content: start;
+}
+
 .report .trip-summary {
-    margin: 14px clamp(18px, 4vw, 34px) 0;
+    margin: 0;
+    background: var(--card);
     border: 1px solid var(--line);
-    border-radius: 16px;
-    box-shadow: none;
-    padding: 18px clamp(16px, 3vw, 24px);
+    border-radius: 22px;
+    box-shadow: var(--shadow);
+    padding: 20px 22px;
 }
 
-.report-answer-wrap {
-    padding: clamp(20px, 3.5vw, 30px) clamp(18px, 4vw, 34px) 8px;
+.report-sec-head {
+    margin-bottom: 14px;
 }
 
-.report-answer-wrap h2 {
+.report-sec-head h2 {
     font-family: var(--serif);
-    font-size: 22px;
+    font-size: clamp(1.4rem, 2.4vw, 1.9rem);
     font-weight: 600;
-    margin: 0 0 12px;
-}
-
-.report-answer {
-    font-size: 15px;
-    line-height: 1.65;
+    letter-spacing: -0.02em;
+    margin: 2px 0 0;
     color: var(--ink);
 }
 
+.report-itin {
+    padding-top: 0;
+}
+
+.report-itin #reportItinerary {
+    display: grid;
+    gap: 12px;
+}
+
 .report-foot {
-    margin-top: 18px;
-    padding: 16px clamp(18px, 4vw, 34px) 24px;
+    margin-top: 28px;
+    padding: 22px 0 44px;
     border-top: 1px solid var(--line);
     font-family: var(--sans);
     font-size: 12px;
@@ -1684,10 +1712,420 @@ body.chat-page::before { display: none; }
     text-decoration: none;
 }
 
+/* ============================================================
+   Charts — budget split, cost per day, categories (3B.4)
+   ============================================================ */
+.ch-card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 22px;
+    box-shadow: var(--shadow);
+    padding: 20px 22px;
+}
+
+.ch-head {
+    margin-bottom: 14px;
+}
+
+.ch-head h3 {
+    font-family: var(--serif);
+    font-size: clamp(1.1rem, 1.8vw, 1.35rem);
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    margin: 2px 0 0;
+    color: var(--ink);
+}
+
+.ch-amounts {
+    display: flex;
+    gap: clamp(20px, 4vw, 44px);
+    margin-bottom: 14px;
+}
+
+.ch-amounts div {
+    display: grid;
+    gap: 2px;
+}
+
+.ch-amounts span {
+    font-family: var(--sans);
+    font-size: 12px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--ink-soft);
+}
+
+.ch-amounts b {
+    font-family: var(--serif);
+    font-size: clamp(1.3rem, 2.5vw, 1.7rem);
+    font-weight: 600;
+    color: var(--ink);
+}
+
+.ch-split {
+    display: flex;
+    height: 14px;
+    border-radius: 999px;
+    background: var(--paper-deep);
+    border: 1px solid var(--line);
+    overflow: hidden;
+}
+
+.ch-spent {
+    height: 100%;
+    background: linear-gradient(90deg, var(--terra), #e8703f);
+    border-radius: 999px;
+    transition: width 0.5s ease;
+}
+
+.ch-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 18px;
+    margin-top: 12px;
+    font-family: var(--sans);
+    font-size: 12.5px;
+    color: var(--ink-soft);
+    align-items: center;
+}
+
+.ch-ok {
+    color: var(--teal);
+    font-weight: 600;
+}
+
+.ch-warn {
+    color: var(--terra-dark, #a63b1a);
+    font-weight: 600;
+}
+
+/* cost per day — vertical bars */
+.ch-days {
+    display: flex;
+    align-items: flex-end;
+    gap: clamp(6px, 1.5vw, 14px);
+    height: 150px;
+    padding-top: 6px;
+}
+
+.ch-day {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+    height: 100%;
+}
+
+.ch-val {
+    font-family: var(--sans);
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--ink-soft);
+}
+
+.ch-bar {
+    width: min(34px, 72%);
+    min-height: 4px;
+    border-radius: 7px 7px 3px 3px;
+    background: linear-gradient(180deg, var(--amber, #e9a13b), #d98b1f);
+}
+
+.ch-lbl {
+    font-family: var(--sans);
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--ink-soft);
+}
+
+.ch-note {
+    margin: 14px 0 0;
+    font-family: var(--sans);
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--ink-soft);
+}
+
+/* category comparison — horizontal bars */
+.ch-cats {
+    display: grid;
+    gap: 12px;
+}
+
+.ch-cat {
+    display: grid;
+    grid-template-columns: 92px 1fr auto;
+    gap: 12px;
+    align-items: center;
+}
+
+.ch-cat-lbl {
+    font-family: var(--sans);
+    font-size: 12.5px;
+    color: var(--ink-soft);
+}
+
+.ch-cat-track {
+    height: 12px;
+    border-radius: 999px;
+    background: var(--paper-deep);
+    border: 1px solid var(--line);
+    overflow: hidden;
+}
+
+.ch-cat-fill {
+    height: 100%;
+    border-radius: 999px;
+    transition: width 0.5s ease;
+}
+
+.ch-cat b {
+    font-family: var(--sans);
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--ink);
+    white-space: nowrap;
+}
+
+/* ============================================================
+   Structured itinerary — bookings, day-card accordions, note (3B.4)
+   ============================================================ */
+.rc-bookings {
+    display: grid;
+    gap: 10px;
+}
+
+.rc-book {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 12px 15px;
+}
+
+.rc-ico {
+    font-size: 1.05rem;
+    flex: none;
+}
+
+.rc-book > div {
+    min-width: 0;
+    flex: 1;
+    display: grid;
+    gap: 3px;
+}
+
+.rc-book b {
+    font-family: var(--sans);
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: var(--ink);
+}
+
+.rc-sub {
+    font-family: var(--sans);
+    font-size: 12px;
+    color: var(--ink-soft);
+}
+
+.rc-status {
+    font-family: var(--sans);
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--teal);
+    background: rgba(14, 124, 123, 0.09);
+    border: 1px solid rgba(14, 124, 123, 0.3);
+    border-radius: 999px;
+    padding: 2px 9px;
+    white-space: nowrap;
+    justify-self: start;
+}
+
+.rc-status.bad {
+    color: var(--terra-dark, #a63b1a);
+    background: rgba(217, 84, 43, 0.08);
+    border-color: rgba(217, 84, 43, 0.32);
+}
+
+/* day cards — native <details> accordions */
+.rc-days {
+    display: grid;
+    gap: 10px;
+}
+
+.rc-day {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    overflow: hidden;
+}
+
+.rc-day > summary {
+    list-style: none;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 14px 16px;
+    user-select: none;
+}
+
+.rc-day > summary::-webkit-details-marker {
+    display: none;
+}
+
+.rc-daynum {
+    font-family: var(--serif);
+    font-size: 1rem;
+    font-weight: 600;
+    color: var(--ink);
+    flex: none;
+}
+
+.rc-daysum {
+    font-family: var(--sans);
+    font-size: 12.5px;
+    color: var(--ink-soft);
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.rc-chev {
+    margin-left: auto;
+    flex: none;
+    width: 9px;
+    height: 9px;
+    border-right: 2px solid var(--ink-soft);
+    border-bottom: 2px solid var(--ink-soft);
+    transform: rotate(45deg);
+    transition: transform 0.2s ease;
+}
+
+.rc-day[open] .rc-chev {
+    transform: rotate(225deg);
+}
+
+.rc-day[open] > summary {
+    border-bottom: 1px solid var(--line);
+}
+
+.rc-acts {
+    padding: 6px 16px 10px;
+    display: grid;
+}
+
+.rc-act {
+    display: grid;
+    grid-template-columns: 66px 1fr auto;
+    gap: 12px;
+    align-items: baseline;
+    padding: 9px 0;
+    border-bottom: 1px dashed var(--line);
+}
+
+.rc-act:last-child {
+    border-bottom: none;
+}
+
+.rc-time {
+    font-family: var(--sans);
+    font-size: 12px;
+    color: var(--ink-soft);
+}
+
+.rc-name {
+    font-family: var(--sans);
+    font-size: 13.5px;
+    color: var(--ink);
+    min-width: 0;
+}
+
+.rc-cost {
+    font-family: var(--sans);
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--teal);
+    background: rgba(14, 124, 123, 0.09);
+    border: 1px solid rgba(14, 124, 123, 0.28);
+    border-radius: 999px;
+    padding: 2px 9px;
+    white-space: nowrap;
+    justify-self: end;
+}
+
+.rc-cost.unverified {
+    color: var(--terra-dark, #a63b1a);
+    background: rgba(217, 84, 43, 0.07);
+    border-color: rgba(217, 84, 43, 0.3);
+}
+
+.rc-cost.muted {
+    color: var(--ink-soft);
+    background: var(--paper-deep);
+    border-color: var(--line);
+    font-weight: 500;
+}
+
+.rc-empty {
+    font-family: var(--sans);
+    font-size: 12.5px;
+    font-style: italic;
+    color: var(--ink-soft);
+    padding: 8px 0;
+}
+
+.rc-note {
+    background: rgba(233, 161, 59, 0.1);
+    border: 1px solid rgba(233, 161, 59, 0.38);
+    border-radius: 16px;
+    padding: 15px 17px;
+}
+
+.rc-note b {
+    display: block;
+    font-family: var(--sans);
+    font-size: 11.5px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: #9a6a12;
+    margin-bottom: 6px;
+}
+
+.rc-note p {
+    margin: 0;
+    font-family: var(--sans);
+    font-size: 13px;
+    line-height: 1.6;
+    color: var(--ink);
+}
+
+/* responsive — report grid collapses to one column when narrow */
+@media (max-width: 1000px) {
+    .report-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (max-width: 760px) {
+    .ch-amounts {
+        flex-direction: column;
+        gap: 12px;
+    }
+
+    .ch-cat {
+        grid-template-columns: 74px 1fr auto;
+    }
+}
+
 @media print {
     .report-actions,
-    .report-top .back-btn,
-    .ts-report {
+    .report-top .back-btn {
         display: none;
     }
 
